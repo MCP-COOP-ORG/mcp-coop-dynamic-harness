@@ -44,6 +44,7 @@ logger = logging.getLogger("mcp_coop.core.db.redis")
 # Стандартный разделитель иерархии ключей Redis и длина 64-битного SHA-256 префикса (16 hex-символов)
 REDIS_KEY_SEPARATOR: str = ":"
 HASH_DIGEST_LENGTH: int = 16
+REDIS_TOOL_FREQ_SEGMENT: str = "tool_freq"
 
 
 class SessionLastError(BaseModel):
@@ -254,6 +255,22 @@ class RedisSessionStore:
             pipe.hset(meta_key, mapping=normalized)
             pipe.expire(meta_key, self._session_ttl_seconds)
             await pipe.execute()
+
+    async def record_tool_frequency(
+        self,
+        conversation_id: str,
+        tool_name: str,
+    ) -> int:
+        """Атомарно инкрементирует счётчик вызовов инструмента в текущей сессии и возвращает текущее число."""
+        key = REDIS_KEY_SEPARATOR.join(
+            (RedisNamespace.SESSION.value, conversation_id.strip(), REDIS_TOOL_FREQ_SEGMENT)
+        )
+        tool_key = tool_name.strip().lower() or "unknown"
+        async with self.client.pipeline(transaction=True) as pipe:
+            pipe.hincrby(key, tool_key, 1)
+            pipe.expire(key, self._session_ttl_seconds)
+            results = await pipe.execute()
+        return int(results[0])
 
     async def get_last_compaction_checkpoint(
         self,
@@ -536,6 +553,7 @@ class RedisSessionStore:
 __all__ = [
     "HASH_DIGEST_LENGTH",
     "REDIS_KEY_SEPARATOR",
+    "REDIS_TOOL_FREQ_SEGMENT",
     "MemoryPromotionCandidate",
     "ProviderCircuitState",
     "RedisSessionStore",

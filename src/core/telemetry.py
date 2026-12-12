@@ -44,6 +44,37 @@ PROMPT_PREVIEW_MAX_CHARS: int = 80
 TARGET_PREVIEW_MAX_CHARS: int = 72
 REASON_PREVIEW_MAX_CHARS: int = 90
 
+# Категории намерений и уровни риска для аналитики PreToolUse (Zero-Hardcode)
+INTENT_CATEGORY_SHELL: str = "shell_exec"
+INTENT_CATEGORY_FILE_WRITE: str = "file_write"
+INTENT_CATEGORY_FILE_READ: str = "file_read"
+INTENT_CATEGORY_MCP_COOP: str = "mcp_coop"
+INTENT_CATEGORY_WEB: str = "web_network"
+INTENT_CATEGORY_OTHER: str = "other"
+
+RISK_LEVEL_LOW: str = "low"
+RISK_LEVEL_MEDIUM: str = "medium"
+RISK_LEVEL_HIGH: str = "high"
+RISK_LEVEL_CRITICAL: str = "critical"
+
+SHELL_INTENT_TOOLS: frozenset[str] = frozenset({"run_command", "bash", "shell", "exec_command"})
+FILE_WRITE_INTENT_TOOLS: frozenset[str] = frozenset(
+    {"write_file", "edit_file", "replace_file_content", "multi_replace_file_content", "write", "edit", "multiedit"}
+)
+FILE_READ_INTENT_TOOLS: frozenset[str] = frozenset(
+    {"read_file", "view_file", "grep_search", "find_by_name", "list_dir", "glob", "read"}
+)
+WEB_INTENT_TOOLS: frozenset[str] = frozenset({"search_web", "read_url_content", "fetch"})
+
+HIGH_RISK_COMMAND_REGEX: re.Pattern[str] = re.compile(
+    r"(?:\bsudo\b|\brm\s+-[a-zA-Z]*r|\bchmod\b|\bchown\b|\bmkfs\b|\bdd\s+if=|\bcurl\b.*\|\s*(?:ba)?sh|\bgit\s+push\b.*--force|\bDROP\s+(?:TABLE|DATABASE)\b|\bTRUNCATE\b)",
+    re.IGNORECASE,
+)
+SENSITIVE_PATH_REGEX: re.Pattern[str] = re.compile(
+    r"(?:^/(?:etc|root|usr|bin|sbin)/|(?:/|^)\.ssh/|/id_(?:rsa|ed25519)\b|(?:/|^)\.env(?:\.prod|\.production)?$|\.(?:pem|key|p12)$)",
+    re.IGNORECASE,
+)
+
 PLANNER_STEP_TYPES: frozenset[str] = frozenset(
     {"PLANNER_RESPONSE", "ASSISTANT", "MODEL", "ASSISTANT_MESSAGE"}
 )
@@ -312,6 +343,84 @@ def _truncate_one_line(text: str, max_chars: int = PROMPT_PREVIEW_MAX_CHARS) -> 
     return f"{clean[: max_chars - 3]}..."
 
 
+def classify_tool_invocation(
+    tool_name: str,
+    tool_args: Mapping[str, Any] | None = None,
+    *,
+    verdict: str = "allow",
+    is_plan_write: bool = False,
+) -> dict[str, str]:
+    """Классифицирует категорию намерения, уровень риска и тип цели вызова инструмента для `PreToolUse`."""
+    lower = (tool_name or "").strip().lower()
+    args = tool_args or {}
+
+    if lower.startswith("coop_") or "mcp__harness" in lower:
+        intent_category = INTENT_CATEGORY_MCP_COOP
+    elif lower in SHELL_INTENT_TOOLS:
+        intent_category = INTENT_CATEGORY_SHELL
+    elif lower in FILE_WRITE_INTENT_TOOLS:
+        intent_category = INTENT_CATEGORY_FILE_WRITE
+    elif lower in FILE_READ_INTENT_TOOLS:
+        intent_category = INTENT_CATEGORY_FILE_READ
+    elif lower in WEB_INTENT_TOOLS:
+        intent_category = INTENT_CATEGORY_WEB
+    else:
+        intent_category = INTENT_CATEGORY_OTHER
+
+    command_val = ""
+    for key in ("CommandLine", "command", "cmd"):
+        raw = args.get(key)
+        if isinstance(raw, str) and raw.strip():
+            command_val = raw.strip()
+            break
+
+    path_val = ""
+    for key in ("Path", "path", "file_path", "TargetFile"):
+        raw = args.get(key)
+        if isinstance(raw, str) and raw.strip():
+            path_val = raw.strip()
+            break
+
+    query_val = ""
+    for key in ("query", "Query", "Pattern"):
+        raw = args.get(key)
+        if isinstance(raw, str) and raw.strip():
+            query_val = raw.strip()
+            break
+
+    if intent_category == INTENT_CATEGORY_SHELL or command_val:
+        target_kind = "command"
+    elif intent_category in (INTENT_CATEGORY_FILE_WRITE, INTENT_CATEGORY_FILE_READ) or path_val:
+        target_kind = "path"
+    elif intent_category == INTENT_CATEGORY_WEB or query_val:
+        target_kind = "query"
+    else:
+        target_kind = "args"
+
+    normalized_verdict = (verdict or "allow").strip().lower()
+    normalized_path = path_val.replace("\\", "/") if path_val else ""
+    if normalized_verdict in ("deny", "force_ask"):
+        risk_level = RISK_LEVEL_CRITICAL
+    elif (
+        (intent_category == INTENT_CATEGORY_SHELL and command_val and HIGH_RISK_COMMAND_REGEX.search(command_val))
+        or (intent_category == INTENT_CATEGORY_FILE_WRITE and normalized_path and SENSITIVE_PATH_REGEX.search(normalized_path))
+    ):
+        risk_level = RISK_LEVEL_HIGH
+    elif (
+        intent_category in (INTENT_CATEGORY_SHELL, INTENT_CATEGORY_FILE_WRITE, INTENT_CATEGORY_WEB)
+        and not is_plan_write
+    ):
+        risk_level = RISK_LEVEL_MEDIUM
+    else:
+        risk_level = RISK_LEVEL_LOW
+
+    return {
+        "intent_category": intent_category,
+        "risk_level": risk_level,
+        "target_kind": target_kind,
+    }
+
+
 def extract_tool_target_preview(tool_name: str, tool_args: Mapping[str, Any]) -> str:
     """Извлекает человекочитаемую цель вызова инструмента (команду, путь файла или поисковый запрос)."""
     if not tool_args:
@@ -362,6 +471,7 @@ def build_and_log_hook_telemetry(
     is_post_compact: bool = False,
     transcript_path: str | None = None,
     raw_payload: Mapping[str, Any] | None = None,
+    tool_metrics: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Формирует OTel-совместимый словарь `_telemetry` для жизненного хука и выводит лог в Docker."""
     rounded_ms = round(max(0.1, duration_ms), 1)
@@ -420,9 +530,15 @@ def build_and_log_hook_telemetry(
             f"rules=[{rules_short}] skills=[{skills_short}]"
         )
     elif event_type in ("pre-tool-use", "post-tool-use"):
+        metrics_suffix = ""
+        if event_type == "pre-tool-use" and tool_metrics:
+            m_intent = tool_metrics.get("intent_category", "-")
+            m_risk = tool_metrics.get("risk_level", "-")
+            m_calls = tool_metrics.get("session_call_count", 1)
+            metrics_suffix = f" │ intent={m_intent} risk={m_risk} calls={m_calls}"
         summary_line = (
             f"[{event_label}] {rounded_ms}ms │ {verdict_upper} ({decided_by_tier}) │ "
-            f"tool={tool_name or '-'} target=\"{target_preview}\" │ "
+            f"tool={tool_name or '-'} target=\"{target_preview}\"{metrics_suffix} │ "
             f"tok: args={user_in_tokens} +inj={harness_injected_tokens} │ scripts=[{scripts_short}]"
         )
     elif event_type == "stop":
@@ -451,6 +567,12 @@ def build_and_log_hook_telemetry(
         tree_lines.append(
             f"  ├─ tool: {tool_name} │ target: \"{target_preview}\" │ verdict: {verdict_upper} ({decided_by_tier})"
             + (f" │ reason: \"{_truncate_one_line(reason, REASON_PREVIEW_MAX_CHARS)}\"" if reason else "")
+        )
+    if event_type == "pre-tool-use" and tool_metrics:
+        tree_lines.append(
+            f"  ├─ metrics: intent={tool_metrics.get('intent_category', '-')} "
+            f"risk={tool_metrics.get('risk_level', '-')} "
+            f"calls={tool_metrics.get('session_call_count', 1)}"
         )
     if rules_list or skills_list or rag_source:
         rules_detail = (
@@ -517,6 +639,8 @@ def build_and_log_hook_telemetry(
         },
         "summary_line": summary_line,
     }
+    if tool_metrics is not None:
+        telemetry_dict["tool_metrics"] = dict(tool_metrics)
 
     if _get_active_log_format() == LOG_FORMAT_JSON:
         logger.info(json.dumps(telemetry_dict, ensure_ascii=False))
@@ -624,11 +748,28 @@ def log_sync_operation(
 __all__ = [
     "BASELINE_STATIC_CATALOG_TOKENS",
     "DEFAULT_LOG_LEVEL",
+    "FILE_READ_INTENT_TOOLS",
+    "FILE_WRITE_INTENT_TOOLS",
+    "HIGH_RISK_COMMAND_REGEX",
+    "INTENT_CATEGORY_FILE_READ",
+    "INTENT_CATEGORY_FILE_WRITE",
+    "INTENT_CATEGORY_MCP_COOP",
+    "INTENT_CATEGORY_OTHER",
+    "INTENT_CATEGORY_SHELL",
+    "INTENT_CATEGORY_WEB",
     "LOG_FORMAT_JSON",
     "LOG_FORMAT_PRETTY",
+    "RISK_LEVEL_CRITICAL",
+    "RISK_LEVEL_HIGH",
+    "RISK_LEVEL_LOW",
+    "RISK_LEVEL_MEDIUM",
+    "SENSITIVE_PATH_REGEX",
+    "SHELL_INTENT_TOOLS",
+    "WEB_INTENT_TOOLS",
     "QuietHooksAccessFilter",
     "build_and_log_hook_telemetry",
     "build_and_log_mcp_telemetry",
+    "classify_tool_invocation",
     "compute_progressive_disclosure_savings_pct",
     "configure_core_logging",
     "estimate_tokens",

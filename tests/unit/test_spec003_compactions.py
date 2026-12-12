@@ -41,6 +41,7 @@ class FakeAsyncpgPool:
 
     def __init__(self) -> None:
         self.compaction_rows: dict[tuple[str, str], dict[str, Any]] = {}
+        self.context_nodes: list[dict[str, Any]] = []
         self.hook_events: list[dict[str, Any]] = []
         self.insert_attempts: int = 0
 
@@ -90,13 +91,27 @@ class FakeAsyncpgPool:
         return None
 
     async def fetch(self, query: str, *args: Any) -> list[dict[str, Any]]:
-        """Эмулирует гибридный и лексический поиск по таблице `session_compactions`."""
+        """Эмулирует выборку узлов графа `project_context_nodes` и поиск по `session_compactions`."""
+        arg_list = list(args)
+        if "FROM project_context_nodes" in query:
+            req_tenant = str(arg_list[0]) if len(arg_list) > 0 else "default"
+            req_project = str(arg_list[1]) if len(arg_list) > 1 else ""
+            req_ws = str(arg_list[2]) if len(arg_list) > 2 else ""
+            return [
+                dict(node)
+                for node in self.context_nodes
+                if str(node.get("tenant_id") or "default") == req_tenant
+                and (
+                    (req_project and node.get("project_slug") == req_project)
+                    or (req_ws and node.get("workspace_path") == req_ws)
+                )
+            ]
         if "FROM session_compactions" not in query:
             return []
-        search_q = str(args[0]).lower()
-        search_tags = set(args[1]) if len(args) > 1 and isinstance(args[1], list) else set()
-        ws_filter = args[2]
-        limit = int(args[-1])
+        search_q = str(arg_list[0]).lower()
+        search_tags = set(arg_list[1]) if len(arg_list) > 1 and isinstance(arg_list[1], list) else set()
+        ws_filter = arg_list[2]
+        limit = int(arg_list[-1])
         matched: list[dict[str, Any]] = []
         for row in self.compaction_rows.values():
             if ws_filter is not None and row["workspace_path"] != ws_filter:
@@ -416,10 +431,17 @@ async def test_level4_spec003_end_to_end_compaction_archival_and_deduplication(
     app.state.db = fake_db
     app.state.redis = fake_redis
 
-    context_dir = tmp_path / ".context"
-    context_dir.mkdir(parents=True, exist_ok=True)
-    index_marker = "# Unique Context Graph Map Marker 2026"
-    (context_dir / "index.md").write_text(index_marker, encoding="utf-8")
+    index_marker = "mod-index-marker-2026"
+    fake_db.pool.context_nodes.append(
+        {
+            "tenant_id": "default",
+            "project_slug": tmp_path.name,
+            "workspace_path": str(tmp_path),
+            "node_id": index_marker,
+            "entity_class": "Module",
+            "content": "---\nid: mod-index-marker-2026\nname: Unique Context Graph Map Marker 2026\n---\n",
+        }
+    )
 
     summary_body = (
         "Implemented FastAPI router decomposition into src/core/api/ and added "
@@ -453,7 +475,7 @@ async def test_level4_spec003_end_to_end_compaction_archival_and_deduplication(
             "stack_tags": ["python", "fastapi", "postgresql"],
         }
 
-        # Первый вызов: должен выполнить Re-Hydration `.context/index.md`, сархивировать сводку в БД и записать хеш в Redis
+        # Первый вызов: должен выполнить облачную Re-Hydration из project_context_nodes, сархивировать сводку в БД и записать хеш в Redis
         resp_first = await client.post("/api/hooks/pre-invocation", json=payload)
         assert resp_first.status_code == 200
         first_data = resp_first.json()

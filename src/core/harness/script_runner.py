@@ -90,6 +90,7 @@ WHERE component_type = $1
       (jsonb_typeof(metadata->'hook_events') = 'array' AND (metadata->'hook_events') ? $7)
       OR metadata->>'hook_event' = $7
   )
+  AND tenant_id IN ($8, 'default')
 ORDER BY COALESCE((metadata->>'priority')::int, 100) ASC, score DESC, created_at ASC
 """
 
@@ -120,6 +121,7 @@ WHERE component_type = $1
       (jsonb_typeof(metadata->'hook_events') = 'array' AND (metadata->'hook_events') ? $7)
       OR metadata->>'hook_event' = $7
   )
+  AND tenant_id IN ($11, 'default')
 ORDER BY relevance DESC, score DESC
 LIMIT $10
 """
@@ -147,6 +149,7 @@ WHERE component_type = $1
       (jsonb_typeof(metadata->'hook_events') = 'array' AND (metadata->'hook_events') ? $7)
       OR metadata->>'hook_event' = $7
   )
+  AND tenant_id IN ($10, 'default')
 ORDER BY relevance DESC, score DESC
 LIMIT $9
 """
@@ -293,6 +296,8 @@ class HookScriptDispatcher:
         hook_in: CanonicalHookInput,
         stack_tags: Sequence[str],
         profile_overrides: Mapping[str, Any] | None = None,
+        *,
+        tenant_id: str = "default",
     ) -> list[ResolvedHookScript]:
         """Отбирает скрипты из PostgreSQL для заданного события хука, стека проекта и семантического контекста."""
         overrides = ProjectHarnessOverrides.from_mapping(profile_overrides)
@@ -305,6 +310,7 @@ class HookScriptDispatcher:
         )
         enabled_list = list(overrides.enabled_components)
         disabled_list = list(overrides.disabled_components)
+        effective_tenant = tenant_id.strip() or "default"
 
         if self._db is not None and self._db.is_connected:
             try:
@@ -313,6 +319,7 @@ class HookScriptDispatcher:
                     normalized_tags=normalized_tags,
                     enabled_list=enabled_list,
                     disabled_list=disabled_list,
+                    tenant_id=effective_tenant,
                 )
             except Exception as exc:  # noqa: BLE001
                 logger.warning(
@@ -333,10 +340,13 @@ class HookScriptDispatcher:
         normalized_tags: list[str],
         enabled_list: list[str],
         disabled_list: list[str],
+        *,
+        tenant_id: str = "default",
     ) -> list[ResolvedHookScript]:
         """Выполняет двухступенчатый отбор (`always` + `semantic` Top-K) в таблице `harness_components`."""
         assert self._db is not None
         event_val = hook_in.event_type.value
+        effective_tenant = tenant_id.strip() or "default"
 
         always_rows = await self._db.pool.fetch(
             SELECT_ALWAYS_SCRIPTS_SQL,
@@ -347,6 +357,7 @@ class HookScriptDispatcher:
             disabled_list,
             normalized_tags,
             event_val,
+            effective_tenant,
         )
         selected: list[ResolvedHookScript] = [
             _build_resolved_script(
@@ -382,6 +393,7 @@ class HookScriptDispatcher:
                 vector_literal,
                 query_text,
                 self._max_semantic_scripts,
+                effective_tenant,
             )
         else:
             sem_rows = await self._db.pool.fetch(
@@ -395,6 +407,7 @@ class HookScriptDispatcher:
                 event_val,
                 query_text,
                 self._max_semantic_scripts,
+                effective_tenant,
             )
 
         for row in sem_rows:
@@ -451,12 +464,18 @@ class HookScriptDispatcher:
         hook_in: CanonicalHookInput,
         stack_tags: Sequence[str],
         profile_overrides: Mapping[str, Any] | None = None,
+        *,
+        tenant_id: str = "default",
+        scoped_conversation_id: str | None = None,
     ) -> ScriptPipelineResult:
         """Отбирает и последовательно исполняет релевантные скрипты для события хука."""
+        effective_tenant = tenant_id.strip() or "default"
+        redis_conv_id = scoped_conversation_id or hook_in.conversation_id
         scripts = await self.select_scripts_for_hook(
             hook_in=hook_in,
             stack_tags=stack_tags,
             profile_overrides=profile_overrides,
+            tenant_id=effective_tenant,
         )
         if not scripts:
             return ScriptPipelineResult()
@@ -464,7 +483,7 @@ class HookScriptDispatcher:
         session_state: dict[str, str] = {}
         if self._redis is not None and self._redis.is_connected:
             with contextlib.suppress(Exception):
-                session_state = await self._redis.get_session_meta(hook_in.conversation_id)
+                session_state = await self._redis.get_session_meta(redis_conv_id)
 
         context_index_md = str(
             hook_in.raw_payload.get("context_index_md") or ""
@@ -536,7 +555,7 @@ class HookScriptDispatcher:
         ):
             with contextlib.suppress(Exception):
                 await self._redis.update_session_meta(
-                    hook_in.conversation_id,
+                    redis_conv_id,
                     accumulated_state_updates,
                 )
 

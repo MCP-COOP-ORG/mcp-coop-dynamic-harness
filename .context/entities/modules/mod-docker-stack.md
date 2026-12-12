@@ -34,6 +34,7 @@ governed_by:
    - Оркеструет 3 контейнера в изолированной сети `mcp-coop-agentic-factory-net`: `mcp-coop-agentic-factory-core`, `mcp-coop-agentic-factory-postgres` (`pgvector/pgvector:pg18` с маунтом тома в `/var/lib/postgresql`) и `mcp-coop-agentic-factory-redis` (`redis:7-alpine` с AOF-персистентностью).
    - Жёстко привязывает сетевые порты к loopback-интерфейсу хоста (`127.0.0.1:${PORT:-8787}:8787`, а также неконфликтующие сдвинутые хост-порты `127.0.0.1:${POSTGRES_PORT:-54329}:5432` и `127.0.0.1:${REDIS_PORT:-63799}:6379`), исключая внешний доступ из локальной сети и коллизии с локальными сервисами разработчика.
    - Координирует порядок запуска через `depends_on` с условием `condition: service_healthy` на основе проверок `pg_isready` и `redis-cli ping`.
+   - Пробрасывает настройки OAuth 2.1 и защиты `/mcp` (`AUTH_MODE`, `JWT_SECRET`, `JWT_ALGORITHM`, `ACCESS_TOKEN_TTL_SECONDS`, `REFRESH_TOKEN_TTL_SECONDS`, `PUBLIC_BASE_URL`, `MCP_ALLOWED_HOSTS`, `DEFAULT_TENANT_ID`) с безопасным `dev`-режимом по умолчанию и блокировкой небезопасного секрета при `AUTH_MODE=oauth`.
 
 ## Логи контекста (AI Traces)
 - 2026-10-24: Создан инфраструктурный скелет Слой 2 (`.gitignore`, `.dockerignore`, `docker/Dockerfile`, `docker/docker-compose.yml`) по стандартам безопасности и легковесности 2026 года с подробными русскоязычными комментариями.
@@ -44,5 +45,6 @@ governed_by:
 - 2026-10-26: Оптимизирован интервал `healthcheck` сервиса `mcp-coop-agentic-factory-core` в `docker/docker-compose.yml` и `docker/Dockerfile` (`start_period: 15s`, `start_interval: 2s`, `interval: 1h`) для быстрой проверки на старте без спама `GET /health` в логах.
 - 2026-10-26: В `docker/Dockerfile` добавлено копирование директории `COPY seeds ./seeds` внутрь образа `mcp-coop-agentic-factory-core` для загрузки `seeds/harness-seed.json` и `seeds/prompts-config.json` при старте контейнера.
 - 2026-10-27: В `.gitignore` и `.dockerignore` добавлено исключение директории локальных слепков базы данных `.backups/`.
+- 2026-12-12: В `docker/docker-compose.yml` добавлены переменные окружения OAuth 2.1, мультитенантности и защиты Streamable HTTP (`AUTH_MODE`, `JWT_SECRET`, `JWT_ALGORITHM`, `ACCESS_TOKEN_TTL_SECONDS`, `REFRESH_TOKEN_TTL_SECONDS`, `PUBLIC_BASE_URL`, `MCP_ALLOWED_HOSTS`, `DEFAULT_TENANT_ID`) с комментарием по безопасности продовой замены `JWT_SECRET`.
 
 

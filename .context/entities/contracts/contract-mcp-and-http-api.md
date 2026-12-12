@@ -8,6 +8,11 @@ stack: [fastapi, fastmcp, python, typescript]
 files:
   - src/core/mcp/tools.py
   - src/core/mcp/server.py
+  - src/core/mcp/resources.py
+  - src/core/mcp/prompts.py
+  - src/core/mcp/tasks.py
+  - src/core/mcp/elicitation.py
+  - src/core/mcp/apps.py
   - src/core/main.py
   - src/core/api/models.py
   - src/core/api/deps.py
@@ -15,15 +20,12 @@ files:
   - src/core/api/routes_hooks.py
   - src/core/api/routes_sync.py
   - src/core/api/routes_visualizer.py
-  - src/cli/core-api/http-client.ts
-  - src/cli/core-api/endpoints-projects.ts
-  - src/cli/core-api/endpoints-harness.ts
-  - src/cli/core-api/endpoints-sync.ts
-  - src/cli/core-api/endpoints-providers.ts
-  - src/cli/core-api/endpoints-hooks.ts
-  - src/cli/sync/component-scanner.ts
-  - src/cli/sync/context-sync.ts
-  - src/cli/sync/sync-orchestrator.ts
+  - src/core/api/routes_oauth.py
+  - src/core/auth/models.py
+  - src/core/auth/jwt_service.py
+  - src/core/auth/oauth_provider.py
+  - src/core/auth/middleware.py
+  - plugins/mcp-coop/mcp_config.json
 depends_on:
   - "[[contract-storage-schema]]"
 implements: []
@@ -131,4 +133,5 @@ governed_by:
 - 2026-10-26: Обновлены ссылки и пути клиентских адаптеров после декомпозиции CLI в рантайм-агностичные узлы (`mod-cli`, `mod-cli-core-api`, `mod-cli-sync`, `mod-cli-commands`).
 - 2026-10-27: Контракт `CoopMCPGateway` (`src/core/mcp/server.py`) обновлён под стандарт MCP 2025-03-26+ и SDK `mcp>=2.0.0` (`MCPServer`): все 8 схем `TOOL_INPUT_SCHEMAS` снабжены `$schema` (Draft-07), `additionalProperties: false`, детальными `description`, строгими `enum` и явным списком `required`, а шлюз `/mcp` поддерживает `title` в `tools/list`, JSON-RPC 2.0 batch-запросы и методы `resources/list`, `resources/templates/list`, `prompts/list`.
 - 2026-10-27: Добавлен аналитический эндпоинт `GET /api/visualizer/telemetry` (`VisualizerTelemetryResponse`) и запись `_telemetry` в аудит хуков и 8 MCP-инструментов.
+- 2026-12-12: Контракт обновлён под облачный шлюз MCP 2+ (`2026-07-28`, `MCPServer`, 10 Tools включая `coop_query_context_graph` и `coop_run_maintenance`, 4 Resources `coop://...`, 3 Prompts, `Tasks`, `Elicitation`, `MCP Apps` `ui://...`), OAuth 2.1 Discovery/PKCE/DCR маршруты (`/.well-known/oauth-protected-resource`, `/.well-known/oauth-authorization-server`, `/oauth/register`, `/oauth/authorize`, `/oauth/token`), `GET /health` с полями `auth_mode`/`mcp_protocol` и аудит `hook_events` с `tenant_id` (`$7`) и `project_id` (`$8`).
 

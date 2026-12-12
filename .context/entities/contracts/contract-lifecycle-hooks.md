@@ -7,14 +7,15 @@ status: Active
 stack: [fastapi, python, bun, typescript]
 files:
   - src/core/main.py
+  - src/core/api/deps.py
   - src/core/api/routes_hooks.py
+  - src/core/telemetry.py
   - src/core/decision/transcript.py
   - src/core/decision/hook_dialects.py
   - src/core/harness/dynamic_rag.py
   - src/core/harness/script_runner.py
-  - src/cli/hooks/stdin-reader.ts
-  - src/cli/hooks/dialect-translator.ts
-  - src/cli/hooks/hook-executor.ts
+  - plugins/mcp-coop/hooks.json
+  - plugins/mcp-coop/hooks/bridge.sh
 depends_on:
   - "[[contract-storage-schema]]"
 implements: []
@@ -97,3 +98,4 @@ governed_by:
 - 2026-10-25: Обновлён Сценарий А и Сценарий Б `PreInvocation` для долгосрочной архивации сводок сжатия контекста `/compact` (`src/core/decision/transcript.py`, `src/core/api/routes_hooks.py`: окно хвоста 64 КБ, дедупликация чекпоинтов `/compact` через `last_compact_hash` в Redis, архивация `<summary>` в `session_compactions` и инъекция прошлых сводок при `/plan`).
 - 2026-10-25: Добавлен Сценарий Г в `PreInvocation` (`src/core/harness/dynamic_rag.py`): двухступенчатый Progressive Disclosure семантических правил (`relevance >= 0.25`) и скиллов (`relevance >= 0.45` для полного blueprint, `0.22 <= relevance < 0.45` для индекс-намёка).
 - 2026-10-26: Синхронизированы ссылки и пути после модульной декомпозиции CLI в рантайм-агностичные узлы `mod-cli` и `mod-cli-hooks` (`src/cli/hooks/stdin-reader.ts`, `src/cli/hooks/dialect-translator.ts`, `src/cli/hooks/hook-executor.ts`).
+- 2026-12-12: Переведены все 5 фаз хуков на облачную модель `(tenant_id, project_id)` без чтения локальной ФС на сервере (`routes_hooks.py`, `deps.py`); добавлены доставка через тонкий плагин `plugins/mcp-coop/hooks/bridge.sh` (`X-MCP-Coop-Client: thin-plugin` без `_syncFiles`), классификация `classify_tool_invocation` + счётчик `record_tool_frequency` + серверные guardrails `evaluate_cloud_guardrails` в `PreToolUse`, облачная ре-гидратация из `project_context_nodes` и точечные подсказки инструментов `coop_get_skill` / `coop_learn_memory` / `coop_upsert_context_node`.

@@ -45,6 +45,17 @@ services:
       ANTIGRAVITY_VERTEX: ${ANTIGRAVITY_VERTEX:-false}
       ANTIGRAVITY_PROJECT: ${ANTIGRAVITY_PROJECT:-}
       ANTIGRAVITY_LOCATION: ${ANTIGRAVITY_LOCATION:-us-central1}
+      # Настройки OAuth 2.1, мультитенантности и защиты Streamable HTTP (/mcp)
+      # ВНИМАНИЕ: для публичного облачного деплоя установите AUTH_MODE=oauth,
+      # задайте криптостойкий JWT_SECRET (>=32 символов) и PUBLIC_BASE_URL=https://...
+      AUTH_MODE: ${AUTH_MODE:-dev}
+      JWT_SECRET: ${JWT_SECRET:-mcp-coop-local-dev-insecure-jwt-secret-change-in-prod-32b}
+      JWT_ALGORITHM: ${JWT_ALGORITHM:-HS256}
+      ACCESS_TOKEN_TTL_SECONDS: ${ACCESS_TOKEN_TTL_SECONDS:-3600}
+      REFRESH_TOKEN_TTL_SECONDS: ${REFRESH_TOKEN_TTL_SECONDS:-2592000}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
+      MCP_ALLOWED_HOSTS: ${MCP_ALLOWED_HOSTS:-}
+      DEFAULT_TENANT_ID: ${DEFAULT_TENANT_ID:-default}
     depends_on:
       # Гарантируем запуск Python-ядра только после полной готовности БД и кэша принимать соединения,
       # исключая ошибки ConnectionRefusedError при накатке миграций и инициализации пула на старте

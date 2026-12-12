@@ -1,7 +1,7 @@
 {
   "name": "mcp-coop",
   "displayName": "MCP-COOP Agentic Factory",
-  "version": "0.1.0",
-  "description": "Adaptive engineering workspace plugin providing project context management, cross-session memory, and automated workflow guardrails.",
+  "version": "0.2.0",
+  "description": "Cloud-native MCP 2+ workspace memory, semantic skills, context graph, and lifecycle hooks.",
   "disabled": false
 }

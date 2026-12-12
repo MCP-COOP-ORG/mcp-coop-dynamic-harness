@@ -22,6 +22,12 @@ files:
   - src/core/api/routes_hooks.py
   - src/core/api/routes_sync.py
   - src/core/api/routes_visualizer.py
+  - src/core/api/routes_oauth.py
+  - src/core/auth/__init__.py
+  - src/core/auth/models.py
+  - src/core/auth/jwt_service.py
+  - src/core/auth/oauth_provider.py
+  - src/core/auth/middleware.py
   - src/core/db/__init__.py
   - src/core/db/postgres.py
   - src/core/db/redis_client.py
@@ -54,6 +60,11 @@ files:
   - src/core/mcp/__init__.py
   - src/core/mcp/tools.py
   - src/core/mcp/server.py
+  - src/core/mcp/resources.py
+  - src/core/mcp/prompts.py
+  - src/core/mcp/tasks.py
+  - src/core/mcp/elicitation.py
+  - src/core/mcp/apps.py
   - src/core/visualizer/__init__.py
   - src/core/visualizer/models.py
   - src/core/visualizer/queries.py
@@ -69,6 +80,12 @@ files:
   - tests/unit/test_spec003_compactions.py
   - tests/unit/test_visualizer.py
   - tests/unit/test_telemetry.py
+  - tests/unit/test_rag_golden_eval.py
+  - tests/unit/test_tenant_migration.py
+  - tests/unit/test_oauth21.py
+  - tests/unit/test_mcp2_gateway.py
+  - tests/unit/test_mcp2_extensions.py
+  - tests/unit/test_cloud_hooks.py
 depends_on: []
 implements:
   - "[[contract-storage-schema]]"
@@ -153,6 +170,7 @@ governed_by:
 - 2026-10-29: В `sync_workspace_context_nodes` (`src/core/api/routes_sync.py`) и `lifespan` (`src/core/main.py`) добавлен автоматический вызов `embedding_client.backfill_missing_embeddings(db)` для прозрачной доиндексации всех записей с `embedding IS NULL` после выполнения `sync` и при старте ядра.
 - 2026-12-12: Реализована 5-фазная эволюция Dynamic Harness: (1) в `src/core/harness/dynamic_rag.py`, `src/core/harness/seed.py`, `src/core/services/embeddings.py` и `src/core/api/routes_hooks.py` устранён кросс-стековый шум (`scope = 'global'` теперь требует `'global' = ANY(stack_tags)`), добавлены билингвальный SEO-матчинг `keywords`, `Lexical Anchor Gate`, защита от коротких подтверждений, честный 2-уровневый Progressive Disclosure (`SKILL_HINT_TEMPLATE`) и инкремент `usage_count`; (2) в `src/core/decision/hook_dialects.py` добавлена детекция ненулевого exit code для `run_command` в `PostToolUse` и заполнена таблица `memories` (6 проверенных паттернов); (3) в `seeds/harness-seed.json` сжаты и обогащены скиллы `swift`/`swiftui`/`macos` (−84.4% токенов) и добавлены 3 динамических правила (`sdd-phase0-planner`, `pre-commit-architecture-review`, `safe-commit-workflow`); (4) в `src/core/harness/compiler.py` добавлен режим `ProjectHarnessOverrides.thin_connector` (генерация только `plugin.json`, `mcp_config.json`, `hooks.json` без локальных `skills/` и `rules/`); пройдены 26/26 unit-тестов и оффлайн-eval на 250 реальных промптах (`0` кросс-стековых утечек, средний впрыск `1 252` символа).
 - 2026-12-12: Реализована обучающая отсечка и 7-дневная полудетерминированная компрессия БД: выгружены Golden Eval Datasets (`tests/evals/rag_routing_golden.jsonl`, `error_recovery_golden.jsonl`, `baseline_telemetry_2026-12-12.json`) и регресс-тест `tests/unit/test_rag_golden_eval.py`; добавлен Payload Trimming в `_log_hook_event` (`src/core/api/deps.py`) и сервис `HarnessMaintenanceService` (`src/core/services/maintenance.py`) с эндпоинтами `GET /api/maintenance/status`, `POST /api/maintenance/run` и 7-дневным триггером на `SessionStart`.
+- 2026-12-12: Выполнена трансформация в облачную MCP 2+ платформу (Планы 1–4): добавлены `src/core/auth/*` и `routes_oauth.py` (OAuth 2.1 + PKCE + `AuthMiddleware`), нативный `MCPServer` (`2026-07-28`, 10 Tools, 4 Resources, 3 Prompts, `Tasks`, `Elicitation`, `MCP Apps` в `src/core/mcp/*`), облачные 5-фазные хуки с `(tenant_id, project_id)` и нулём локальной ФС (`routes_hooks.py`, `deps.py`, `script_runner.py`), аналитика/guardrails `PreToolUse` (`classify_tool_invocation`, `record_tool_frequency`, `evaluate_cloud_guardrails`), эталонный тонкий плагин `plugins/mcp-coop/` (`.agents/plugins/mcp-coop/`) с fail-open `hooks/bridge.sh` и тестами `test_oauth21.py`, `test_tenant_migration.py`, `test_mcp2_gateway.py`, `test_mcp2_extensions.py`, `test_cloud_hooks.py`.
 
 
 

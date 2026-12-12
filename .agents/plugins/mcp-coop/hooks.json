@@ -4,8 +4,15 @@
     "SessionStart": [
       {
         "type": "command",
-        "command": "\"$HOME/.mcp-coop-agentic-factory/bin/run-hook.sh\" hook session-start --agent antigravity",
-        "timeout": 15
+        "command": "./hooks/bridge.sh session-start",
+        "timeout": 5
+      }
+    ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "./hooks/bridge.sh pre-invocation",
+        "timeout": 5
       }
     ],
     "PreToolUse": [
@@ -14,8 +21,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"$HOME/.mcp-coop-agentic-factory/bin/run-hook.sh\" hook pre-tool-use --agent antigravity",
-            "timeout": 15
+            "command": "./hooks/bridge.sh pre-tool-use",
+            "timeout": 5
           }
         ]
       }
@@ -26,24 +33,17 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"$HOME/.mcp-coop-agentic-factory/bin/run-hook.sh\" hook post-tool-use --agent antigravity",
-            "timeout": 15
+            "command": "./hooks/bridge.sh post-tool-use",
+            "timeout": 5
           }
         ]
-      }
-    ],
-    "PreInvocation": [
-      {
-        "type": "command",
-        "command": "\"$HOME/.mcp-coop-agentic-factory/bin/run-hook.sh\" hook pre-invocation --agent antigravity",
-        "timeout": 15
       }
     ],
     "Stop": [
       {
         "type": "command",
-        "command": "\"$HOME/.mcp-coop-agentic-factory/bin/run-hook.sh\" hook stop --agent antigravity",
-        "timeout": 15
+        "command": "./hooks/bridge.sh stop",
+        "timeout": 5
       }
     ]
   }

@@ -65,12 +65,16 @@ async def health_check(request: Request) -> dict[str, Any]:
         "antigravity_sdk",
         None,
     ) or AntigravitySDKService(active_settings)
+    from src.core.mcp.server import MCP_PROTOCOL_VERSION
+
     postgres_connected = await db.check_health() if db is not None else False
     redis_connected = await redis_store.check_health() if redis_store is not None else False
     return {
         "status": "ok",
         "service": active_settings.app_name,
         "version": active_settings.version,
+        "auth_mode": active_settings.auth_mode.value,
+        "mcp_protocol": MCP_PROTOCOL_VERSION,
         "postgres_connected": postgres_connected,
         "redis_connected": redis_connected,
         "decisions_api_configured": active_settings.decisions_api_configured,

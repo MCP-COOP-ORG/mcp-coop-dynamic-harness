@@ -68,7 +68,7 @@ logger = logging.getLogger("mcp_coop.core")
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     """Управляет жизненным циклом приложения (Startup / Shutdown) без глобальных переменных."""
-    settings: CoreSettings = get_settings()
+    settings: CoreSettings = getattr(app.state, "settings", None) or get_settings()
     configure_core_logging(settings.log_format, settings.log_level)
     app.state.settings = settings
 
@@ -228,8 +228,8 @@ def create_app() -> FastAPI:
     application.include_router(hooks_router)
     application.include_router(visualizer_router)
     application.include_router(oauth_router)
-    application.add_middleware(AuthMiddleware)
     mcp_gateway.mount(application)
+    application.add_middleware(AuthMiddleware)
     return application
 
 

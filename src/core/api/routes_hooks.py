@@ -11,18 +11,24 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Request
 
 from src.core.api.deps import (
+    THIN_PLUGIN_CLIENT_MARKER,
+    X_MCP_COOP_CLIENT_HEADER,
     _build_local_mcp_url,
     _get_compaction_store,
     _get_engine,
     _get_script_dispatcher,
+    _load_cloud_context_index_md,
     _log_hook_event,
+    _resolve_auth_tenant_id,
     _resolve_project_context,
+    _scope_conversation_id,
+    evaluate_cloud_guardrails,
+    resolve_project_id_from_hook,
 )
 from src.core.api.models import (
     MAX_PLAN_COMPACTIONS_INJECTED,
@@ -30,7 +36,7 @@ from src.core.api.models import (
     MAX_PLAN_PATTERNS_INJECTED,
     PLAN_KEYWORDS,
 )
-from src.core.config import CoreSettings, get_settings
+from src.core.config import DEFAULT_TENANT_ID, CoreSettings, get_settings
 from src.core.db import (
     CompactionArchiveStore,
     PostgresDatabase,
@@ -58,9 +64,10 @@ from src.core.enums import (
 )
 from src.core.harness import DynamicPromptRAGResult, HarnessCompiler
 from src.core.harness.dynamic_rag import increment_components_usage
+from src.core.harness.script_runner import ACTION_PRECEDENCE
 from src.core.harness.seed import load_prompts_config
 from src.core.services import EmbeddingClient
-from src.core.telemetry import build_and_log_hook_telemetry
+from src.core.telemetry import build_and_log_hook_telemetry, classify_tool_invocation
 
 logger = logging.getLogger("mcp_coop.core")
 
@@ -70,7 +77,7 @@ _HOOK_PROMPTS: dict[str, Any] = dict(load_prompts_config().get("hooks") or {})
 
 SESSION_START_BANNER_TEMPLATE: str = str(
     _HOOK_PROMPTS.get("session_start_banner")
-    or "[MCP-COOP Factory]: Active stack tags={stack_tags}. Follow Learning-First iterative workflow and keep .context/ graph synchronized."
+    or "[MCP-COOP Factory]: Project={project_id}, stack_tags={stack_tags}. Use `coop_get_skill` when skill hints appear, `coop_search_memory` before debugging, `coop_learn_memory` after bug fixes, and `coop_upsert_context_node` for cloud context updates."
 )
 POST_TOOL_USE_FAILURE_TEMPLATE: str = str(
     _HOOK_PROMPTS.get("post_tool_use_failure")
@@ -78,11 +85,11 @@ POST_TOOL_USE_FAILURE_TEMPLATE: str = str(
 )
 POST_TOOL_USE_RECOVERY_MESSAGE: str = str(
     _HOOK_PROMPTS.get("post_tool_use_recovery")
-    or "[MCP-COOP Memory Promotion]: Previous tool failure was resolved! Before finishing, record the root cause and fix into long-term memory."
+    or "[MCP-COOP Memory Promotion]: Previous tool failure was resolved! Record the root cause and verified fix into long-term memory using `coop_learn_memory` before finishing."
 )
 PRE_INVOCATION_POST_COMPACT_MESSAGE: str = str(
     _HOOK_PROMPTS.get("pre_invocation_post_compact")
-    or "[Post-Compaction Re-Hydration]: Context was compacted. Re-verify `.context/index.md` and active session state before editing project files."
+    or "[Post-Compaction Re-Hydration]: Context was compacted. Re-verify active session state, read resource `coop://project/{project_id}/context-index`, or call `coop_search_memory(include_compactions=True)` before editing project files."
 )
 PRE_INVOCATION_ACTIVE_CONTEXT_TEMPLATE: str = str(
     _HOOK_PROMPTS.get("pre_invocation_active_context_header")
@@ -114,8 +121,40 @@ ACTIVE_SESSION_ERROR_TEMPLATE: str = str(
 )
 STOP_REFLECTION_REASON_MESSAGE: str = str(
     _HOOK_PROMPTS.get("stop_reflection_reason")
-    or "[Harness Reflection]: You resolved a non-trivial tool error in this session. Please propose a memory update or summarize the root cause before finishing."
+    or "[Harness Reflection]: You resolved a non-trivial tool error in this session. Call `coop_learn_memory` to persist the root cause and fix (and `coop_upsert_context_node` if architecture changed) before finishing."
 )
+
+
+def _merge_pre_tool_verdict(
+    resolution: DecisionResolution,
+    *,
+    action: VerdictAction,
+    reason: str | None,
+    overwrite_args: dict[str, Any] | None,
+    tier_label: str,
+) -> DecisionResolution:
+    """Объединяет вердикты `PreToolUse` по строгому приоритету `ACTION_PRECEDENCE`."""
+    if action == VerdictAction.ALLOW:
+        return resolution
+    candidate_rank = ACTION_PRECEDENCE[action]
+    current_rank = ACTION_PRECEDENCE[resolution.action]
+    if candidate_rank > current_rank:
+        return resolution.model_copy(
+            update={
+                "action": action,
+                "reason": reason or resolution.reason,
+                "overwrite_args": overwrite_args or resolution.overwrite_args,
+                "decided_by_tier": tier_label,
+            }
+        )
+    if (
+        candidate_rank == current_rank
+        and resolution.action == VerdictAction.OVERWRITE
+        and overwrite_args
+        and not resolution.overwrite_args
+    ):
+        return resolution.model_copy(update={"overwrite_args": overwrite_args})
+    return resolution
 
 
 async def _build_plan_best_practices_hint(
@@ -126,6 +165,9 @@ async def _build_plan_best_practices_hint(
     profile_overrides: dict[str, Any],
     compaction_store: CompactionArchiveStore | None = None,
     workspace_path: str = "",
+    *,
+    tenant_id: str = DEFAULT_TENANT_ID,
+    project_id: str = "",
 ) -> str:
     """Формирует транзиентную подсказку для `/plan` из `harness_components`, `memories` и `session_compactions`."""
     lines: list[str] = [PLAN_GUARDRAIL_HEADER]
@@ -164,7 +206,12 @@ async def _build_plan_best_practices_hint(
 
     query_text = active_prompt.strip() or "architecture design plan best practices"
     try:
-        memories = await engine.search_memories(query_text, stack_tags)
+        memories = await engine.search_memories(
+            query_text,
+            stack_tags,
+            tenant_id=tenant_id,
+            project_id=project_id,
+        )
         if memories:
             mem_items = "; ".join(
                 f"{m.get('title')}: {str(m.get('solution') or '')[:140]}"
@@ -181,6 +228,8 @@ async def _build_plan_best_practices_hint(
                 stack_tags,
                 workspace_path=workspace_path or None,
                 limit=MAX_PLAN_COMPACTIONS_INJECTED,
+                tenant_id=tenant_id,
+                project_id=project_id or None,
             )
             if compactions:
                 comp_items = "; ".join(
@@ -202,47 +251,58 @@ async def hook_session_start(
 ) -> dict[str, Any]:
     """Обрабатывает старт сессии: инициализирует метаданные в Redis и запускает скрипты `session-start`."""
     start_t = time.perf_counter()
-    if not raw_payload.get("context_index_md"):
-        ws_candidate = str(
-            raw_payload.get("workspace_path")
-            or (raw_payload.get("workspacePaths") or [""])[0]
-            if isinstance(raw_payload.get("workspacePaths"), list)
-            else raw_payload.get("workspace_path") or ""
-        ).strip()
-        if ws_candidate:
-            idx_path = Path(ws_candidate) / ".context" / "index.md"
-            if idx_path.is_file():
-                try:
-                    raw_payload = {
-                        **raw_payload,
-                        "context_index_md": idx_path.read_text(encoding="utf-8").strip(),
-                    }
-                except OSError:
-                    pass
-
     hook_in = normalize_hook_payload(HookEventType.SESSION_START, raw_payload)
     db: PostgresDatabase | None = getattr(request.app.state, "db", None)
     redis_store: RedisSessionStore | None = getattr(request.app.state, "redis", None)
     dispatcher = _get_script_dispatcher(request)
+
+    tenant_id = _resolve_auth_tenant_id(request)
+    project_id = resolve_project_id_from_hook(request, raw_payload, hook_in.workspace_path)
+    scoped_conv_id = _scope_conversation_id(tenant_id, hook_in.conversation_id)
     stack_tags, profile_overrides = await _resolve_project_context(
         db,
         hook_in.workspace_path,
         raw_payload,
+        tenant_id=tenant_id,
+        project_id=project_id,
     )
+
+    if not raw_payload.get("context_index_md"):
+        cloud_index_md = await _load_cloud_context_index_md(
+            db,
+            tenant_id=tenant_id,
+            project_id=project_id,
+            workspace_path=hook_in.workspace_path,
+        )
+        if cloud_index_md:
+            raw_payload = {**raw_payload, "context_index_md": cloud_index_md}
+            hook_in = hook_in.model_copy(update={"raw_payload": raw_payload})
 
     if redis_store is not None and redis_store.is_connected:
         try:
             await redis_store.init_session(
-                hook_in.conversation_id,
-                hook_in.workspace_path,
+                scoped_conv_id,
+                project_id or hook_in.workspace_path,
             )
         except Exception as exc:  # noqa: BLE001
             logger.debug("Redis session init failed: %s", exc)
 
-    sys_parts: list[str] = [
-        SESSION_START_BANNER_TEMPLATE.format(stack_tags=list(stack_tags))
-    ]
-    if db is not None and db.is_connected and redis_store is not None and redis_store.is_connected:
+    try:
+        banner_msg = SESSION_START_BANNER_TEMPLATE.format(
+            stack_tags=list(stack_tags),
+            project_id=project_id or DEFAULT_TENANT_ID,
+        )
+    except (KeyError, ValueError):
+        banner_msg = SESSION_START_BANNER_TEMPLATE.format(stack_tags=list(stack_tags))
+
+    sys_parts: list[str] = [banner_msg]
+    if (
+        tenant_id == DEFAULT_TENANT_ID
+        and db is not None
+        and db.is_connected
+        and redis_store is not None
+        and redis_store.is_connected
+    ):
         try:
             from src.core.services.maintenance import HarnessMaintenanceService
 
@@ -259,23 +319,31 @@ async def hook_session_start(
         hook_in,
         stack_tags,
         profile_overrides,
+        tenant_id=tenant_id,
+        scoped_conversation_id=scoped_conv_id,
     )
     sys_parts.extend(script_res.system_messages)
     sys_msg = "\n\n".join(sys_parts)
 
-    active_settings: CoreSettings = getattr(request.app.state, "settings", get_settings())
-    compiler: HarnessCompiler = getattr(request.app.state, "compiler", None) or HarnessCompiler(
-        db=db,
-        redis=redis_store,
-        mcp_url=_build_local_mcp_url(active_settings),
-        plugin_version=active_settings.version,
+    is_thin_plugin = (
+        request.headers.get(X_MCP_COOP_CLIENT_HEADER, "").strip().lower() == THIN_PLUGIN_CLIENT_MARKER
+        or bool(profile_overrides.get("thin_connector"))
     )
-    artifact = await compiler.compile_for_project(
-        agent_type=hook_in.agent_type,
-        stack_tags=stack_tags,
-        profile_overrides=profile_overrides,
-    )
-    sync_files = [f.model_dump(mode="json") for f in artifact.files]
+    sync_files: list[dict[str, Any]] | None = None
+    if not is_thin_plugin:
+        active_settings: CoreSettings = getattr(request.app.state, "settings", get_settings())
+        compiler: HarnessCompiler = getattr(request.app.state, "compiler", None) or HarnessCompiler(
+            db=db,
+            redis=redis_store,
+            mcp_url=_build_local_mcp_url(active_settings),
+            plugin_version=active_settings.version,
+        )
+        artifact = await compiler.compile_for_project(
+            agent_type=hook_in.agent_type,
+            stack_tags=stack_tags,
+            profile_overrides=profile_overrides,
+        )
+        sync_files = [f.model_dump(mode="json") for f in artifact.files]
 
     response_dict = format_hook_response(
         HookEventType.SESSION_START,
@@ -286,15 +354,22 @@ async def hook_session_start(
     telemetry = build_and_log_hook_telemetry(
         event_type=HookEventType.SESSION_START.value,
         agent_type=hook_in.agent_type.value,
-        workspace_path=hook_in.workspace_path,
+        workspace_path=hook_in.workspace_path or project_id,
         stack_tags=stack_tags,
         duration_ms=(time.perf_counter() - start_t) * 1000.0,
-        compiled_files_count=len(sync_files),
+        compiled_files_count=len(sync_files) if sync_files is not None else 0,
         executed_scripts=script_res.executed_slugs,
         state_updates=script_res.state_updates,
         system_message=sys_msg,
     )
-    await _log_hook_event(db, hook_in, response_dict, telemetry=telemetry)
+    await _log_hook_event(
+        db,
+        hook_in,
+        response_dict,
+        telemetry=telemetry,
+        tenant_id=tenant_id,
+        project_id=project_id,
+    )
     return response_dict
 
 
@@ -303,16 +378,23 @@ async def hook_pre_tool_use(
     raw_payload: dict[str, Any],
     request: Request,
 ) -> dict[str, Any]:
-    """Перехватывает вызов инструмента: проверяет `DecisionEngine` и скрипты `pre-tool-use` из БД."""
+    """Перехватывает вызов инструмента: проверяет `DecisionEngine`, серверные guardrails, скрипты и метрики."""
     start_t = time.perf_counter()
     hook_in = normalize_hook_payload(HookEventType.PRE_TOOL_USE, raw_payload)
     db: PostgresDatabase | None = getattr(request.app.state, "db", None)
+    redis_store: RedisSessionStore | None = getattr(request.app.state, "redis", None)
     engine = _get_engine(request)
     dispatcher = _get_script_dispatcher(request)
+
+    tenant_id = _resolve_auth_tenant_id(request)
+    project_id = resolve_project_id_from_hook(request, raw_payload, hook_in.workspace_path)
+    scoped_conv_id = _scope_conversation_id(tenant_id, hook_in.conversation_id)
     stack_tags, profile_overrides = await _resolve_project_context(
         db,
         hook_in.workspace_path,
         raw_payload,
+        tenant_id=tenant_id,
+        project_id=project_id,
     )
 
     target_path = str(
@@ -341,16 +423,21 @@ async def hook_pre_tool_use(
         )
         dec_req = DecisionRequest(
             domain=DecisionDomain.PLAN_VALIDATION,
-            conversation_id=hook_in.conversation_id,
+            conversation_id=scoped_conv_id,
             workspace_path=hook_in.workspace_path,
             agent_type=hook_in.agent_type,
             stack_tags=list(stack_tags),
-            payload={"content": plan_content, "path": target_path},
+            payload={
+                "content": plan_content,
+                "path": target_path,
+                "tenant_id": tenant_id,
+                "project_id": project_id,
+            },
         )
     else:
         dec_req = DecisionRequest(
             domain=DecisionDomain.TOOL_SAFETY,
-            conversation_id=hook_in.conversation_id,
+            conversation_id=scoped_conv_id,
             workspace_path=hook_in.workspace_path,
             agent_type=hook_in.agent_type,
             stack_tags=list(stack_tags),
@@ -358,24 +445,63 @@ async def hook_pre_tool_use(
                 "tool_name": hook_in.tool_name,
                 "tool_args": hook_in.tool_args,
                 "profile_overrides": profile_overrides,
+                "tenant_id": tenant_id,
+                "project_id": project_id,
             },
         )
 
     resolution = await engine.evaluate(dec_req)
+    guardrail_res = await evaluate_cloud_guardrails(
+        db,
+        hook_in,
+        profile_overrides=profile_overrides,
+        tenant_id=tenant_id,
+    )
     script_res = await dispatcher.execute_hook_scripts(
         hook_in,
         stack_tags,
         profile_overrides,
+        tenant_id=tenant_id,
+        scoped_conversation_id=scoped_conv_id,
     )
-    if script_res.action != VerdictAction.ALLOW and resolution.action == VerdictAction.ALLOW:
-        resolution = resolution.model_copy(
-            update={
-                "action": script_res.action,
-                "reason": script_res.reason or resolution.reason,
-                "overwrite_args": script_res.overwrite_args or resolution.overwrite_args,
-                "decided_by_tier": "hook_script_dispatcher",
-            }
-        )
+    resolution = _merge_pre_tool_verdict(
+        resolution,
+        action=guardrail_res.action,
+        reason=guardrail_res.reason,
+        overwrite_args=guardrail_res.overwrite_args,
+        tier_label="cloud_server_guardrail",
+    )
+    resolution = _merge_pre_tool_verdict(
+        resolution,
+        action=script_res.action,
+        reason=script_res.reason,
+        overwrite_args=script_res.overwrite_args,
+        tier_label="hook_script_dispatcher",
+    )
+
+    session_call_count = 1
+    if redis_store is not None and redis_store.is_connected and hasattr(redis_store, "record_tool_frequency"):
+        try:
+            session_call_count = await redis_store.record_tool_frequency(
+                scoped_conv_id,
+                hook_in.tool_name,
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("Tool frequency tracking failed: %s", exc)
+
+    tool_metrics: dict[str, Any] = {
+        **classify_tool_invocation(
+            hook_in.tool_name,
+            hook_in.tool_args,
+            verdict=resolution.action.value,
+            is_plan_write=is_plan_write,
+        ),
+        "session_call_count": session_call_count,
+        "guardrail_hits": list(guardrail_res.matched_slugs),
+        "tenant_id": tenant_id,
+        "project_id": project_id,
+    }
+
     response_dict = format_hook_response(
         HookEventType.PRE_TOOL_USE,
         hook_in.dialect,
@@ -384,7 +510,7 @@ async def hook_pre_tool_use(
     telemetry = build_and_log_hook_telemetry(
         event_type=HookEventType.PRE_TOOL_USE.value,
         agent_type=hook_in.agent_type.value,
-        workspace_path=hook_in.workspace_path,
+        workspace_path=hook_in.workspace_path or project_id,
         stack_tags=stack_tags,
         duration_ms=(time.perf_counter() - start_t) * 1000.0,
         verdict=resolution.action.value,
@@ -396,8 +522,16 @@ async def hook_pre_tool_use(
         state_updates=script_res.state_updates,
         transcript_path=hook_in.transcript_path,
         raw_payload=raw_payload,
+        tool_metrics=tool_metrics,
     )
-    await _log_hook_event(db, hook_in, response_dict, telemetry=telemetry)
+    await _log_hook_event(
+        db,
+        hook_in,
+        response_dict,
+        telemetry=telemetry,
+        tenant_id=tenant_id,
+        project_id=project_id,
+    )
     return response_dict
 
 
@@ -412,10 +546,16 @@ async def hook_post_tool_use(
     db: PostgresDatabase | None = getattr(request.app.state, "db", None)
     redis_store: RedisSessionStore | None = getattr(request.app.state, "redis", None)
     dispatcher = _get_script_dispatcher(request)
+
+    tenant_id = _resolve_auth_tenant_id(request)
+    project_id = resolve_project_id_from_hook(request, raw_payload, hook_in.workspace_path)
+    scoped_conv_id = _scope_conversation_id(tenant_id, hook_in.conversation_id)
     stack_tags, profile_overrides = await _resolve_project_context(
         db,
         hook_in.workspace_path,
         raw_payload,
+        tenant_id=tenant_id,
+        project_id=project_id,
     )
 
     cmd = ""
@@ -430,7 +570,7 @@ async def hook_post_tool_use(
         try:
             if hook_in.error:
                 fail_count = await redis_store.record_tool_failure(
-                    hook_in.conversation_id,
+                    scoped_conv_id,
                     SessionLastError(
                         tool_name=hook_in.tool_name,
                         command=cmd or hook_in.tool_name,
@@ -446,7 +586,7 @@ async def hook_post_tool_use(
                 )
             else:
                 candidate = await redis_store.mark_error_resolved(
-                    hook_in.conversation_id,
+                    scoped_conv_id,
                     recovery_command=cmd or hook_in.tool_name,
                 )
                 if candidate is not None:
@@ -458,6 +598,8 @@ async def hook_post_tool_use(
         hook_in,
         stack_tags,
         profile_overrides,
+        tenant_id=tenant_id,
+        scoped_conversation_id=scoped_conv_id,
     )
     eph_parts.extend(script_res.ephemeral_messages)
     eph_msg = "\n\n".join(eph_parts) if eph_parts else None
@@ -470,7 +612,7 @@ async def hook_post_tool_use(
     telemetry = build_and_log_hook_telemetry(
         event_type=HookEventType.POST_TOOL_USE.value,
         agent_type=hook_in.agent_type.value,
-        workspace_path=hook_in.workspace_path,
+        workspace_path=hook_in.workspace_path or project_id,
         stack_tags=stack_tags,
         duration_ms=(time.perf_counter() - start_t) * 1000.0,
         verdict="error" if hook_in.error else "ok",
@@ -484,7 +626,14 @@ async def hook_post_tool_use(
         transcript_path=hook_in.transcript_path,
         raw_payload=raw_payload,
     )
-    await _log_hook_event(db, hook_in, response_dict, telemetry=telemetry)
+    await _log_hook_event(
+        db,
+        hook_in,
+        response_dict,
+        telemetry=telemetry,
+        tenant_id=tenant_id,
+        project_id=project_id,
+    )
     return response_dict
 
 
@@ -501,10 +650,16 @@ async def hook_pre_invocation(
     engine = _get_engine(request)
     dispatcher = _get_script_dispatcher(request)
     compaction_store = _get_compaction_store(request)
+
+    tenant_id = _resolve_auth_tenant_id(request)
+    project_id = resolve_project_id_from_hook(request, raw_payload, hook_in.workspace_path)
+    scoped_conv_id = _scope_conversation_id(tenant_id, hook_in.conversation_id)
     stack_tags, profile_overrides = await _resolve_project_context(
         db,
         hook_in.workspace_path,
         raw_payload,
+        tenant_id=tenant_id,
+        project_id=project_id,
     )
 
     inspection = inspect_transcript_tail_detailed(
@@ -530,7 +685,7 @@ async def hook_pre_invocation(
         ):
             try:
                 last_hash, _ = await redis_store.get_last_compaction_checkpoint(
-                    hook_in.conversation_id
+                    scoped_conv_id
                 )
                 if last_hash and last_hash == checkpoint.checkpoint_hash:
                     already_processed = True
@@ -538,15 +693,20 @@ async def hook_pre_invocation(
                 logger.debug("Compaction checkpoint Redis lookup failed: %s", exc)
 
         if not already_processed:
-            rehydrated_msg = PRE_INVOCATION_POST_COMPACT_MESSAGE
+            try:
+                rehydrated_msg = PRE_INVOCATION_POST_COMPACT_MESSAGE.format(
+                    project_id=project_id or DEFAULT_TENANT_ID
+                )
+            except (KeyError, ValueError):
+                rehydrated_msg = PRE_INVOCATION_POST_COMPACT_MESSAGE
             idx_text = str(raw_payload.get("context_index_md") or "").strip()
-            if not idx_text and hook_in.workspace_path:
-                idx_path = Path(hook_in.workspace_path) / ".context" / "index.md"
-                if idx_path.is_file():
-                    try:
-                        idx_text = idx_path.read_text(encoding="utf-8").strip()
-                    except OSError:
-                        pass
+            if not idx_text:
+                idx_text = await _load_cloud_context_index_md(
+                    db,
+                    tenant_id=tenant_id,
+                    project_id=project_id,
+                    workspace_path=hook_in.workspace_path,
+                )
             if idx_text:
                 active_ctx_block = PRE_INVOCATION_ACTIVE_CONTEXT_TEMPLATE.format(index_md=idx_text)
                 rehydrated_msg = f"{rehydrated_msg}\n\n{active_ctx_block}"
@@ -563,6 +723,8 @@ async def hook_pre_invocation(
                             checkpoint_hash=checkpoint.checkpoint_hash,
                             summary_text=checkpoint.summary_text,
                             stack_tags=stack_tags,
+                            tenant_id=tenant_id,
+                            project_id=project_id,
                         )
                     except Exception as exc:  # noqa: BLE001
                         logger.debug("Post-compaction archival failed: %s", exc)
@@ -570,7 +732,7 @@ async def hook_pre_invocation(
                 if redis_store is not None and redis_store.is_connected:
                     try:
                         await redis_store.record_compaction_checkpoint(
-                            hook_in.conversation_id,
+                            scoped_conv_id,
                             checkpoint.checkpoint_hash,
                             checkpoint.step_idx,
                         )
@@ -583,7 +745,7 @@ async def hook_pre_invocation(
         already_injected_slugs: set[str] = set()
         if redis_store is not None and redis_store.is_connected:
             try:
-                meta = await redis_store.get_session_meta(hook_in.conversation_id)
+                meta = await redis_store.get_session_meta(scoped_conv_id)
                 raw_injected = str(
                     meta.get(SessionMetaField.INJECTED_RAG_SLUGS.value) or ""
                 ).strip()
@@ -595,7 +757,7 @@ async def hook_pre_invocation(
                     prompt_already_enriched = True
                 else:
                     await redis_store.set_session_meta_field(
-                        hook_in.conversation_id,
+                        scoped_conv_id,
                         SessionMetaField.LAST_PRE_INVOCATION_HASH,
                         prompt_hash,
                     )
@@ -634,6 +796,8 @@ async def hook_pre_invocation(
                     profile_overrides=profile_overrides,
                     compaction_store=compaction_store,
                     workspace_path=hook_in.workspace_path,
+                    tenant_id=tenant_id,
+                    project_id=project_id,
                 )
             )
 
@@ -681,7 +845,7 @@ async def hook_pre_invocation(
                         )
                         try:
                             await redis_store.set_session_meta_field(
-                                hook_in.conversation_id,
+                                scoped_conv_id,
                                 SessionMetaField.INJECTED_RAG_SLUGS,
                                 ",".join(updated_slugs),
                             )
@@ -692,9 +856,14 @@ async def hook_pre_invocation(
 
     if redis_store is not None and redis_store.is_connected:
         try:
-            last_err = await redis_store.get_last_error(hook_in.conversation_id)
+            last_err = await redis_store.get_last_error(scoped_conv_id)
             if last_err is not None:
-                matches = await engine.search_memories(last_err.error_text, stack_tags)
+                matches = await engine.search_memories(
+                    last_err.error_text,
+                    stack_tags,
+                    tenant_id=tenant_id,
+                    project_id=project_id,
+                )
                 if matches:
                     top = matches[0]
                     hints.append(
@@ -717,6 +886,8 @@ async def hook_pre_invocation(
         hook_in,
         stack_tags,
         profile_overrides,
+        tenant_id=tenant_id,
+        scoped_conversation_id=scoped_conv_id,
     )
     sys_parts.extend(script_res.system_messages)
     hints.extend(script_res.ephemeral_messages)
@@ -732,7 +903,7 @@ async def hook_pre_invocation(
     telemetry = build_and_log_hook_telemetry(
         event_type=HookEventType.PRE_INVOCATION.value,
         agent_type=hook_in.agent_type.value,
-        workspace_path=hook_in.workspace_path,
+        workspace_path=hook_in.workspace_path or project_id,
         stack_tags=stack_tags,
         duration_ms=(time.perf_counter() - start_t) * 1000.0,
         rag_source=rag_source,
@@ -748,7 +919,14 @@ async def hook_pre_invocation(
         transcript_path=hook_in.transcript_path,
         raw_payload=raw_payload,
     )
-    await _log_hook_event(db, hook_in, response_dict, telemetry=telemetry)
+    await _log_hook_event(
+        db,
+        hook_in,
+        response_dict,
+        telemetry=telemetry,
+        tenant_id=tenant_id,
+        project_id=project_id,
+    )
     return response_dict
 
 
@@ -763,10 +941,16 @@ async def hook_stop(
     db: PostgresDatabase | None = getattr(request.app.state, "db", None)
     redis_store: RedisSessionStore | None = getattr(request.app.state, "redis", None)
     dispatcher = _get_script_dispatcher(request)
+
+    tenant_id = _resolve_auth_tenant_id(request)
+    project_id = resolve_project_id_from_hook(request, raw_payload, hook_in.workspace_path)
+    scoped_conv_id = _scope_conversation_id(tenant_id, hook_in.conversation_id)
     stack_tags, profile_overrides = await _resolve_project_context(
         db,
         hook_in.workspace_path,
         raw_payload,
+        tenant_id=tenant_id,
+        project_id=project_id,
     )
 
     resolution = DecisionResolution(
@@ -779,6 +963,8 @@ async def hook_stop(
         hook_in,
         stack_tags,
         profile_overrides,
+        tenant_id=tenant_id,
+        scoped_conversation_id=scoped_conv_id,
     )
     if script_res.action != VerdictAction.ALLOW:
         resolution = DecisionResolution(
@@ -789,11 +975,11 @@ async def hook_stop(
         )
     elif not hook_in.stop_hook_active and redis_store is not None and redis_store.is_connected:
         try:
-            meta = await redis_store.get_session_meta(hook_in.conversation_id)
+            meta = await redis_store.get_session_meta(scoped_conv_id)
             resolved_flag = meta.get(SessionMetaField.RESOLVED_ERROR.value) == RedisFlag.TRUE.value
             prompted_flag = meta.get(SessionMetaField.REFLECTION_PROMPTED.value) == RedisFlag.TRUE.value
             if resolved_flag and not prompted_flag:
-                await redis_store.mark_reflection_prompted(hook_in.conversation_id)
+                await redis_store.mark_reflection_prompted(scoped_conv_id)
                 resolution = DecisionResolution(
                     domain=DecisionDomain.HARNESS_PROBE,
                     action=VerdictAction.CONTINUE,
@@ -811,7 +997,7 @@ async def hook_stop(
     telemetry = build_and_log_hook_telemetry(
         event_type=HookEventType.STOP.value,
         agent_type=hook_in.agent_type.value,
-        workspace_path=hook_in.workspace_path,
+        workspace_path=hook_in.workspace_path or project_id,
         stack_tags=stack_tags,
         duration_ms=(time.perf_counter() - start_t) * 1000.0,
         verdict=resolution.action.value,
@@ -822,7 +1008,14 @@ async def hook_stop(
         transcript_path=hook_in.transcript_path,
         raw_payload=raw_payload,
     )
-    await _log_hook_event(db, hook_in, response_dict, telemetry=telemetry)
+    await _log_hook_event(
+        db,
+        hook_in,
+        response_dict,
+        telemetry=telemetry,
+        tenant_id=tenant_id,
+        project_id=project_id,
+    )
     return response_dict
 
 
