@@ -21,6 +21,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        env:
+          GIT_DEFAULT_HASH: sha256
 
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
