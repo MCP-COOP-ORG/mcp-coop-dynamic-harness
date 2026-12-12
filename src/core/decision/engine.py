@@ -12,6 +12,7 @@ import time
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from src.core.config import DEFAULT_TENANT_ID
 from src.core.db.postgres import PostgresDatabase
 from src.core.db.redis_client import RedisSessionStore
 from src.core.decision.models import (
@@ -84,6 +85,8 @@ WITH scored AS (
         GREATEST(similarity(error_symptom, $1), similarity(title, $1)) AS trgm_sim
     FROM memories
     WHERE (scope = $2 OR stack_tags && $3::text[])
+      AND tenant_id = $5
+      AND ($6::text = '' OR project_id = '' OR project_id = $6)
 )
 SELECT
     id,
@@ -104,7 +107,7 @@ SELECT
 FROM scored
 WHERE vec_sim > 0.35 OR ts_r > 0.0 OR trgm_sim > 0.15
 ORDER BY relevance DESC, helpful_count DESC
-LIMIT $5
+LIMIT $7
 """
 
 LEXICAL_MEMORY_SEARCH_SQL: str = """
@@ -119,12 +122,14 @@ SELECT
     ) AS relevance
 FROM memories
 WHERE (scope = $2 OR stack_tags && $3::text[])
+  AND tenant_id = $4
+  AND ($5::text = '' OR project_id = '' OR project_id = $5)
   AND (
       search_tsv @@ plainto_tsquery('simple', $1)
       OR similarity(error_symptom, $1) > 0.15
   )
 ORDER BY relevance DESC, helpful_count DESC
-LIMIT $4
+LIMIT $6
 """
 
 INSERT_MEMORY_SQL: str = """
@@ -135,9 +140,11 @@ INSERT INTO memories (
     scope,
     stack_tags,
     embedding,
-    source_project_path
+    source_project_path,
+    tenant_id,
+    project_id
 )
-VALUES ($1, $2, $3, $4, $5::text[], $6::vector, $7)
+VALUES ($1, $2, $3, $4, $5::text[], $6::vector, $7, $8, $9)
 RETURNING id, created_at
 """
 
@@ -303,6 +310,8 @@ class DecisionEngine:
         stack_tags: Sequence[str],
         *,
         limit: int = 3,
+        tenant_id: str | None = None,
+        project_id: str = "",
     ) -> list[dict[str, Any]]:
         """Ищет релевантные решения ошибок в `memories` через 3-way гибридный поиск (`pgvector + tsvector + pg_trgm`)."""
         clean_query = error_query.strip()
@@ -313,6 +322,8 @@ class DecisionEngine:
             ScopeType.GLOBAL.value
         ]
         safe_limit = max(1, limit)
+        effective_tenant = (tenant_id or DEFAULT_TENANT_ID).strip() or DEFAULT_TENANT_ID
+        clean_project_id = project_id.strip()
 
         vec_literal: str | None = None
         if self._embedding_client is not None:
@@ -330,6 +341,8 @@ class DecisionEngine:
                     ScopeType.GLOBAL.value,
                     tags,
                     vec_literal,
+                    effective_tenant,
+                    clean_project_id,
                     safe_limit,
                 )
                 return self._format_memory_rows(rows, search_mode=SEARCH_MODE_HYBRID_VECTOR)
@@ -342,6 +355,8 @@ class DecisionEngine:
                 clean_query[:MAX_SEARCH_QUERY_CHARS],
                 ScopeType.GLOBAL.value,
                 tags,
+                effective_tenant,
+                clean_project_id,
                 safe_limit,
             )
             return self._format_memory_rows(rows, search_mode=SEARCH_MODE_LEXICAL_FALLBACK)
@@ -379,6 +394,8 @@ class DecisionEngine:
         stack_tags: Sequence[str] | None = None,
         scope: str = ScopeType.GLOBAL.value,
         source_project_path: str | None = None,
+        tenant_id: str | None = None,
+        project_id: str = "",
     ) -> dict[str, Any]:
         """Индексирует новое решение ошибки в `memories` с автоматической генерацией вектора `EmbeddingGemma 2`."""
         clean_title = title.strip()
@@ -387,6 +404,8 @@ class DecisionEngine:
         tags = [t.strip().lower() for t in (stack_tags or []) if t.strip()] or [
             ScopeType.GLOBAL.value
         ]
+        effective_tenant = (tenant_id or DEFAULT_TENANT_ID).strip() or DEFAULT_TENANT_ID
+        clean_project_id = project_id.strip()
 
         vec_literal: str | None = None
         if self._embedding_client is not None:
@@ -405,6 +424,8 @@ class DecisionEngine:
                 "scope": scope,
                 "stack_tags": tags,
                 "embedded": vec_literal is not None,
+                "tenant_id": effective_tenant,
+                "project_id": clean_project_id,
             }
 
         row = await self._db.pool.fetchrow(
@@ -416,6 +437,8 @@ class DecisionEngine:
             tags,
             vec_literal,
             source_project_path,
+            effective_tenant,
+            clean_project_id,
         )
         return {
             "id": str(row["id"]) if row and row.get("id") is not None else None,
@@ -424,6 +447,8 @@ class DecisionEngine:
             "scope": scope,
             "stack_tags": tags,
             "embedded": vec_literal is not None,
+            "tenant_id": effective_tenant,
+            "project_id": clean_project_id,
         }
 
 

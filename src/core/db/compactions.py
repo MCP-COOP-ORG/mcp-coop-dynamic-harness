@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from src.core.config import DEFAULT_TENANT_ID
 from src.core.enums import AgentType, EmbeddingTaskType, ScopeType
 from src.core.services.embeddings import EmbeddingClient, format_pgvector
 
@@ -40,9 +41,11 @@ INSERT INTO session_compactions (
     summary_text,
     stack_tags,
     metadata,
-    embedding
+    embedding,
+    tenant_id,
+    project_id
 )
-VALUES ($1, $2, $3, $4, $5, $6, $7::text[], $8::jsonb, $9::vector)
+VALUES ($1, $2, $3, $4, $5, $6, $7::text[], $8::jsonb, $9::vector, $10, $11)
 ON CONFLICT (conversation_id, checkpoint_hash) DO NOTHING
 RETURNING id
 """
@@ -76,6 +79,8 @@ WITH scored AS (
         similarity(summary_text, $1) AS trgm_sim
     FROM session_compactions
     WHERE ($3::text IS NULL OR workspace_path = $3)
+      AND ($6::text IS NULL OR tenant_id = $6)
+      AND ($7::text IS NULL OR $7 = '' OR project_id = $7)
       AND (
           $2::text[] = ARRAY[$4]
           OR stack_tags && $2::text[]
@@ -105,7 +110,7 @@ SELECT
 FROM scored
 WHERE vec_sim > 0.30 OR ts_r > 0.0 OR trgm_sim > 0.10
 ORDER BY relevance DESC, created_at DESC
-LIMIT $6
+LIMIT $8
 """
 
 SEARCH_COMPACTIONS_LEXICAL_SQL: str = """
@@ -124,6 +129,8 @@ WITH scored AS (
         similarity(summary_text, $1) AS trgm_sim
     FROM session_compactions
     WHERE ($3::text IS NULL OR workspace_path = $3)
+      AND ($5::text IS NULL OR tenant_id = $5)
+      AND ($6::text IS NULL OR $6 = '' OR project_id = $6)
       AND (
           $2::text[] = ARRAY[$4]
           OR stack_tags && $2::text[]
@@ -149,7 +156,7 @@ SELECT
     ) AS relevance
 FROM scored
 ORDER BY relevance DESC, created_at DESC
-LIMIT $5
+LIMIT $7
 """
 
 
@@ -223,6 +230,8 @@ class CompactionArchiveStore:
         summary_text: str,
         stack_tags: Sequence[str] = (ScopeType.GLOBAL.value,),
         metadata: Mapping[str, Any] | None = None,
+        tenant_id: str | None = None,
+        project_id: str = "",
     ) -> CompactionArchiveRecord | None:
         """Идемпотентно архивирует `<summary>` сжатия контекста в таблицу `session_compactions`.
 
@@ -242,6 +251,8 @@ class CompactionArchiveStore:
         safe_step = max(0, int(step_idx))
         tags = _normalize_compaction_tags(stack_tags)
         metadata_json = json.dumps(dict(metadata or {}), ensure_ascii=False)
+        effective_tenant = (tenant_id or DEFAULT_TENANT_ID).strip() or DEFAULT_TENANT_ID
+        clean_project_id = project_id.strip()
 
         vec_literal: str | None = None
         if self._embedding_client is not None:
@@ -272,6 +283,8 @@ class CompactionArchiveStore:
                 tags,
                 metadata_json,
                 vec_literal,
+                effective_tenant,
+                clean_project_id,
             )
         except Exception as exc:  # noqa: BLE001
             logger.warning("Failed to archive compaction into PostgreSQL: %s", exc)
@@ -321,6 +334,8 @@ class CompactionArchiveStore:
         *,
         workspace_path: str | None = None,
         limit: int = DEFAULT_COMPACTION_SEARCH_LIMIT,
+        tenant_id: str | None = None,
+        project_id: str | None = None,
     ) -> list[dict[str, Any]]:
         """Ищет релевантные сводки `<summary>` через 3-way гибридный поиск или лексический фолбэк."""
         clean_query = query.strip()
@@ -331,6 +346,16 @@ class CompactionArchiveStore:
         clean_workspace = (
             workspace_path.strip()
             if workspace_path is not None and workspace_path.strip()
+            else None
+        )
+        clean_tenant = (
+            tenant_id.strip()
+            if tenant_id is not None and tenant_id.strip()
+            else None
+        )
+        clean_project = (
+            project_id.strip()
+            if project_id is not None and project_id.strip()
             else None
         )
         safe_limit = max(1, int(limit))
@@ -360,6 +385,8 @@ class CompactionArchiveStore:
                     clean_workspace,
                     ScopeType.GLOBAL.value,
                     vec_literal,
+                    clean_tenant,
+                    clean_project,
                     safe_limit,
                 )
                 return self._format_rows(rows)
@@ -376,6 +403,8 @@ class CompactionArchiveStore:
                 tags,
                 clean_workspace,
                 ScopeType.GLOBAL.value,
+                clean_tenant,
+                clean_project,
                 safe_limit,
             )
             return self._format_rows(rows)

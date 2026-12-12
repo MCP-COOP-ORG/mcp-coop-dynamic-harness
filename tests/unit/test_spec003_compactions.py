@@ -595,49 +595,124 @@ def test_level5_context_graph_validation() -> None:
 
 @pytest.mark.asyncio
 async def test_mcp_gateway_v2_schemas_and_jsonrpc_best_practices() -> None:
-    """Проверяет совместимость `CoopMCPGateway` с `mcp>=2.0` (`MCPServer`), полноту Draft-07 схем и JSON-RPC 2.0."""
+    """Проверяет совместимость `CoopMCPGateway` с нативным `MCPServer` (`mcp>=2.3.0`), 10 тулами, ресурсами и промптами."""
     from src.core.enums import MCPToolName
-    from src.core.mcp.server import JSON_SCHEMA_DRAFT_07_URI, TOOL_INPUT_SCHEMAS
 
     app = create_app()
     gw = app.state.mcp_gateway
     assert gw.has_native_fastmcp is True
 
     tools_list = gw.list_tools_payload()
-    assert len(tools_list) == len(MCPToolName)
+    assert len(tools_list) == len(MCPToolName) == 10
 
     for tool_item in tools_list:
         assert tool_item["name"] in {t.value for t in MCPToolName}
         assert tool_item.get("title")
         assert tool_item.get("description")
+        assert isinstance(tool_item.get("annotations"), dict) and tool_item["annotations"]
         schema = tool_item["inputSchema"]
-        assert schema["$schema"] == JSON_SCHEMA_DRAFT_07_URI
         assert schema["type"] == "object"
-        assert schema["additionalProperties"] is False
-        if "required" in schema:
-            assert isinstance(schema["required"], list) and len(schema["required"]) >= 1
         props = schema["properties"]
         assert len(props) >= 1
+        assert "workspace_path" not in props
+        assert "tenant_id" not in props
         for prop_name, prop_spec in props.items():
-            assert "type" in prop_spec, f"Missing type on {tool_item['name']}.{prop_name}"
-            assert prop_spec.get("description"), f"Missing description on {tool_item['name']}.{prop_name}"
+            assert "type" in prop_spec or "anyOf" in prop_spec, (
+                f"Missing type/anyOf on {tool_item['name']}.{prop_name}"
+            )
+            assert prop_spec.get("description"), (
+                f"Missing description on {tool_item['name']}.{prop_name}"
+            )
 
-    assert set(TOOL_INPUT_SCHEMAS.keys()) == set(MCPToolName)
-
+    mcp_headers = {
+        "Accept": "application/json, text/event-stream",
+        "Content-Type": "application/json",
+    }
     transport = httpx.ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-        batch_resp = await client.post(
+    async with (
+        app.state.mcp_gateway.run_lifespan(),
+        httpx.AsyncClient(transport=transport, base_url="http://test") as client,
+    ):
+        init_resp = await client.post(
             "/mcp",
-            json=[
-                {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}},
-                {"jsonrpc": "2.0", "id": 2, "method": "resources/list", "params": {}},
-                {"jsonrpc": "2.0", "id": 3, "method": "prompts/list", "params": {}},
-            ],
+            headers=mcp_headers,
+            json={
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": {
+                    "protocolVersion": "2025-03-26",
+                    "capabilities": {},
+                    "clientInfo": {"name": "pytest-client", "version": "1.0"},
+                },
+            },
         )
-        assert batch_resp.status_code == 200
-        batch_data = batch_resp.json()
-        assert isinstance(batch_data, list) and len(batch_data) == 3
-        assert len(batch_data[0]["result"]["tools"]) == 8
-        assert batch_data[1]["result"] == {"resources": []}
-        assert batch_data[2]["result"] == {"prompts": []}
+        assert init_resp.status_code == 200
+        init_result = init_resp.json()["result"]
+        assert init_result["protocolVersion"] == "2025-03-26"
+        assert isinstance(init_result.get("instructions"), str) and init_result["instructions"].strip()
+
+        discover_resp = await client.post(
+            "/mcp",
+            headers={
+                **mcp_headers,
+                "MCP-Protocol-Version": "2026-07-28",
+                "Mcp-Method": "server/discover",
+            },
+            json={
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "server/discover",
+                "params": {
+                    "_meta": {
+                        "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                        "io.modelcontextprotocol/clientCapabilities": {},
+                    }
+                },
+            },
+        )
+        assert discover_resp.status_code == 200
+        discover_result = discover_resp.json()["result"]
+        assert isinstance(discover_result.get("instructions"), str) and discover_result["instructions"].strip()
+        assert "2026-07-28" in discover_result["supportedVersions"]
+
+        tools_resp = await client.post(
+            "/mcp",
+            headers=mcp_headers,
+            json={"jsonrpc": "2.0", "id": 3, "method": "tools/list", "params": {}},
+        )
+        assert tools_resp.status_code == 200
+        assert len(tools_resp.json()["result"]["tools"]) == 10
+
+        res_resp = await client.post(
+            "/mcp",
+            headers=mcp_headers,
+            json={"jsonrpc": "2.0", "id": 4, "method": "resources/list", "params": {}},
+        )
+        assert res_resp.status_code == 200
+        resource_uris = {r["uri"] for r in res_resp.json()["result"]["resources"]}
+        assert {"coop://factory/status", "coop://skills/catalog"} <= resource_uris
+
+        tmpl_resp = await client.post(
+            "/mcp",
+            headers=mcp_headers,
+            json={"jsonrpc": "2.0", "id": 5, "method": "resources/templates/list", "params": {}},
+        )
+        assert tmpl_resp.status_code == 200
+        template_uris = {
+            t["uriTemplate"] for t in tmpl_resp.json()["result"]["resourceTemplates"]
+        }
+        assert {
+            "coop://project/{project_id}/context-index",
+            "coop://project/{project_id}/memories/recent",
+        } <= template_uris
+
+        prompts_resp = await client.post(
+            "/mcp",
+            headers=mcp_headers,
+            json={"jsonrpc": "2.0", "id": 6, "method": "prompts/list", "params": {}},
+        )
+        assert prompts_resp.status_code == 200
+        prompt_names = {p["name"] for p in prompts_resp.json()["result"]["prompts"]}
+        assert prompt_names == {"record-lesson", "audit-harness", "plan-with-context"}
 

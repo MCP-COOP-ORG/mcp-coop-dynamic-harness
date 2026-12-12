@@ -1,59 +1,60 @@
-"""Транспортный шлюз `MCPServer` (`Streamable HTTP /mcp`, Layer 2: MCP Server).
+"""Нативный транспортный шлюз `MCPServer` (`mcp>=2.3.0`, Stateless Streamable HTTP `/mcp`, Layer 2).
 
 Обеспечивает:
-- Декларацию 8 инструментов `MCPToolName` с семантическими аннотациями `ToolAnnotations`
-  (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`), `title` и
-  строгими JSON Schema (`Draft-07`, `additionalProperties: false`, `description`, `enum`, `required`)
-  по спецификации MCP 2025-03-26+.
-- Нативную интеграцию с официальным SDK `mcp>=2.0` (`mcp.server.mcpserver.MCPServer`)
-  и отказоустойчивым обработчиком JSON-RPC 2.0 `Streamable HTTP`.
+- Декларацию 10 облачных инструментов `MCPToolName` с семантическими аннотациями `ToolAnnotations`
+  и автоматической генерацией схем из типизированных `Annotated[..., Field(description=...)]` сигнатур.
+- Регистрацию 4 облачных ресурсов `coop://...` (`resources.py`) и 3 промптов (`prompts.py`).
+- Нативный Stateless Streamable HTTP транспорт (`StreamableHTTPASGIApp`) через Starlette `Route("/mcp")`
+  с поддержкой `2025-03-26` и `2026-07-28` (`server/discover`), непустым `instructions` и
+  конфигурируемой защитой DNS rebinding (`TransportSecuritySettings`).
 """
 
 from __future__ import annotations
 
-import importlib
-import json
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import FastAPI, Request, Response
-from fastapi.responses import JSONResponse
+from fastapi import FastAPI
+from mcp.server.extension import Extension
+from mcp.server.mcpserver import MCPServer
+from mcp.server.streamable_http_manager import StreamableHTTPASGIApp
+from mcp.server.transport_security import TransportSecuritySettings
+from mcp.types import ToolAnnotations
+from pydantic import Field
+from starlette.routing import Route
 
 from src.core import __version__
-from src.core.enums import (
-    ComponentType,
-    ContextEntityClass,
-    ContextEntityStatus,
-    MCPToolName,
-    ScopeType,
-)
+from src.core.config import CoreSettings, get_settings
+from src.core.enums import ContextEntityStatus, MCPToolName, ScopeType
+from src.core.graph.context_graph import DEFAULT_SUBGRAPH_DEPTH
 from src.core.harness.compiler import MCP_HTTP_PATH
+from src.core.mcp.prompts import register_mcp_prompts
+from src.core.mcp.resources import register_mcp_resources
 from src.core.mcp.tools import (
+    DEFAULT_PROJECT_SLUG,
+    DEFAULT_SEARCH_MEMORY_LIMIT,
     PROVIDER_ACTION_LIST,
-    PROVIDER_ACTION_UPDATE,
     CoopMCPToolService,
 )
+from src.core.services.maintenance import DEFAULT_HOOK_RETENTION_DAYS
 
 logger = logging.getLogger("mcp_coop.core.mcp.server")
 
 MCP_SERVER_NAME: str = "mcp-coop-agentic-factory"
-MCP_PROTOCOL_VERSION: str = "2025-03-26"
-JSONRPC_VERSION: str = "2.0"
-JSON_SCHEMA_DRAFT_07_URI: str = "http://json-schema.org/draft-07/schema#"
+MCP_SERVER_TITLE: str = "MCP-COOP Agentic Factory"
+MCP_PROTOCOL_VERSION: str = "2026-07-28"
+LOCALHOST_BIND_HOSTS: tuple[str, ...] = ("127.0.0.1", "localhost", "::1")
+LOCALHOST_ALLOWED_PATTERNS: list[str] = ["127.0.0.1:*", "localhost:*", "[::1]:*"]
 
-JSONRPC_PARSE_ERROR: int = -32700
-JSONRPC_INVALID_REQUEST: int = -32600
-JSONRPC_METHOD_NOT_FOUND: int = -32601
-JSONRPC_INVALID_PARAMS: int = -32602
-JSONRPC_INTERNAL_ERROR: int = -32603
-
-COMPONENT_TYPE_VALUES: list[str] = [item.value for item in ComponentType]
-SCOPE_TYPE_VALUES: list[str] = [item.value for item in ScopeType]
-CONTEXT_ENTITY_CLASS_VALUES: list[str] = [item.value for item in ContextEntityClass]
-CONTEXT_ENTITY_STATUS_VALUES: list[str] = [item.value for item in ContextEntityStatus]
-PROVIDER_ACTION_VALUES: list[str] = [PROVIDER_ACTION_LIST, PROVIDER_ACTION_UPDATE]
+MCP_SERVER_INSTRUCTIONS: str = (
+    "MCP-COOP Agentic Factory cloud server instructions:\n"
+    "1. When a hook injects `[Available Skill Hint]: <slug>`, call `coop_get_skill(slug)` to load full skill instructions.\n"
+    "2. Before debugging or planning, search prior fixes and session summaries via `coop_search_memory` and read `coop://project/{project_id}/context-index`.\n"
+    "3. After fixing a non-trivial bug, persist the verified lesson via `coop_learn_memory`; after architectural changes, update the cloud Context Graph via `coop_upsert_context_node`.\n"
+    "4. Pass a logical `project_id` slug when scoping project operations; `tenant_id` is resolved automatically from server auth context."
+)
 
 TOOL_ANNOTATIONS: dict[MCPToolName, dict[str, Any]] = {
     MCPToolName.SEARCH_MEMORY: {
@@ -68,6 +69,13 @@ TOOL_ANNOTATIONS: dict[MCPToolName, dict[str, Any]] = {
         "readOnlyHint": False,
         "destructiveHint": False,
         "idempotentHint": False,
+        "openWorldHint": False,
+    },
+    MCPToolName.GET_SKILL: {
+        "title": "Get Full Harness Skill or Rule Instructions",
+        "readOnlyHint": True,
+        "destructiveHint": False,
+        "idempotentHint": True,
         "openWorldHint": False,
     },
     MCPToolName.PROPOSE_HARNESS_EDIT: {
@@ -85,21 +93,21 @@ TOOL_ANNOTATIONS: dict[MCPToolName, dict[str, Any]] = {
         "openWorldHint": False,
     },
     MCPToolName.QUERY_CONTEXT_GRAPH: {
-        "title": "Query Local .context/ Knowledge Subgraph",
+        "title": "Query Cloud Context Graph Subgraph",
         "readOnlyHint": True,
         "destructiveHint": False,
         "idempotentHint": True,
         "openWorldHint": False,
     },
     MCPToolName.UPSERT_CONTEXT_NODE: {
-        "title": "Upsert & Validate .context/ Graph Node",
+        "title": "Upsert & Validate Cloud Context Graph Node",
         "readOnlyHint": False,
         "destructiveHint": False,
         "idempotentHint": True,
         "openWorldHint": False,
     },
     MCPToolName.GET_FACTORY_STATUS: {
-        "title": "Get Factory Core & Context Graph Status",
+        "title": "Get Factory Core & Cloud Context Status",
         "readOnlyHint": True,
         "destructiveHint": False,
         "idempotentHint": True,
@@ -112,6 +120,13 @@ TOOL_ANNOTATIONS: dict[MCPToolName, dict[str, Any]] = {
         "idempotentHint": True,
         "openWorldHint": False,
     },
+    MCPToolName.RUN_MAINTENANCE: {
+        "title": "Run Deterministic Database Maintenance",
+        "readOnlyHint": False,
+        "destructiveHint": True,
+        "idempotentHint": True,
+        "openWorldHint": False,
+    },
 }
 
 TOOL_DESCRIPTIONS: dict[MCPToolName, str] = {
@@ -119,407 +134,471 @@ TOOL_DESCRIPTIONS: dict[MCPToolName, str] = {
         "Search long-term error recovery memories and optional post-compaction session summaries using 3-way hybrid ranking (pgvector + tsvector + pg_trgm)."
     ),
     MCPToolName.LEARN_MEMORY: (
-        "Store a verified error symptom and solution into long-term PostgreSQL memory with EmbeddingGemma 2 vectorization."
+        "Store a verified error symptom and solution into tenant-isolated PostgreSQL long-term memory with vectorization."
+    ),
+    MCPToolName.GET_SKILL: (
+        "Retrieve full Markdown instructions and optional helper scripts for an active Harness skill or rule by slug."
     ),
     MCPToolName.PROPOSE_HARNESS_EDIT: (
         "Propose and evaluate a Harness component (system_prompt, guardrail, tool_guidance, subagent, skill) via Propose -> Probe -> Compose."
     ),
     MCPToolName.PUBLISH_SKILL: (
-        "Publish a reusable modular skill (SKILL.md + optional helper scripts) into the Harness registry."
+        "Publish a reusable modular skill (SKILL.md + optional helper scripts) into the tenant-isolated Harness registry."
     ),
     MCPToolName.QUERY_CONTEXT_GRAPH: (
-        "Query the local .context/ NetworkX directed graph around a target node_id up to radius depth."
+        "Query the cloud PostgreSQL Context Graph (in-memory NetworkX DiGraph) around a target node_id up to radius depth."
     ),
     MCPToolName.UPSERT_CONTEXT_NODE: (
-        "Create or update a .context/entities/ Markdown node with No Phantom Nodes validation and AI Traces logging."
+        "Create or update a cloud Context Graph node in PostgreSQL with No Broken Links validation and AI Traces logging."
     ),
     MCPToolName.GET_FACTORY_STATUS: (
-        "Inspect health and metrics of PostgreSQL, Redis, EmbeddingClient, Tier 2 Decision providers, and .context/ graph."
+        "Inspect health and tenant-scoped metrics of PostgreSQL, Redis, EmbeddingClient, Tier 2 providers, and cloud Context Graph."
     ),
     MCPToolName.MANAGE_DECISION_PROVIDERS: (
         "List or update Tier 2 Decision API provider priority, enabled state, or circuit breaker without exposing API keys."
     ),
-}
-
-TOOL_INPUT_SCHEMAS: dict[MCPToolName, dict[str, Any]] = {
-    MCPToolName.SEARCH_MEMORY: {
-        "$schema": JSON_SCHEMA_DRAFT_07_URI,
-        "type": "object",
-        "additionalProperties": False,
-        "properties": {
-            "query": {
-                "type": "string",
-                "description": "Natural language search query or error message to match against memories.",
-            },
-            "stack_tags": {
-                "type": "array",
-                "items": {"type": "string"},
-                "description": "Optional technology stack tags to filter relevant memories (e.g., ['python', 'fastapi']).",
-            },
-            "limit": {
-                "type": "integer",
-                "default": 5,
-                "description": "Maximum number of top-ranked memory records to return.",
-            },
-            "include_compactions": {
-                "type": "boolean",
-                "default": False,
-                "description": "Whether to also search archived post-compaction session summaries.",
-            },
-            "workspace_path": {
-                "type": "string",
-                "default": "",
-                "description": "Optional workspace directory path used when filtering session compactions.",
-            },
-        },
-        "required": ["query"],
-    },
-    MCPToolName.LEARN_MEMORY: {
-        "$schema": JSON_SCHEMA_DRAFT_07_URI,
-        "type": "object",
-        "additionalProperties": False,
-        "properties": {
-            "title": {
-                "type": "string",
-                "description": "Concise title summarizing the resolved issue or architectural lesson.",
-            },
-            "error_symptom": {
-                "type": "string",
-                "description": "Exact error symptom, stack trace pattern, or failure condition.",
-            },
-            "solution": {
-                "type": "string",
-                "description": "Verified root cause explanation and step-by-step fix.",
-            },
-            "stack_tags": {
-                "type": "array",
-                "items": {"type": "string"},
-                "description": "Technology stack tags associated with this memory (defaults to ['global']).",
-            },
-            "scope": {
-                "type": "string",
-                "enum": SCOPE_TYPE_VALUES,
-                "default": ScopeType.GLOBAL.value,
-                "description": "Visibility scope of the memory ('global' or 'domain').",
-            },
-            "source_project_path": {
-                "type": "string",
-                "description": "Optional absolute path of the workspace where the fix was discovered.",
-            },
-        },
-        "required": ["title", "error_symptom", "solution"],
-    },
-    MCPToolName.PROPOSE_HARNESS_EDIT: {
-        "$schema": JSON_SCHEMA_DRAFT_07_URI,
-        "type": "object",
-        "additionalProperties": False,
-        "properties": {
-            "component_type": {
-                "type": "string",
-                "enum": COMPONENT_TYPE_VALUES,
-                "description": "Target Harness component category (system_prompt, guardrail, skill, tool_guidance, script, subagent, middleware).",
-            },
-            "slug": {
-                "type": "string",
-                "description": "Unique kebab-case identifier for the component.",
-            },
-            "title": {
-                "type": "string",
-                "description": "Human-readable title of the Harness component.",
-            },
-            "description": {
-                "type": "string",
-                "description": "Summary of when and why this component should be applied.",
-            },
-            "content": {
-                "type": "string",
-                "description": "Full Markdown body or executable script content of the component.",
-            },
-            "scope": {
-                "type": "string",
-                "enum": SCOPE_TYPE_VALUES,
-                "default": ScopeType.GLOBAL.value,
-                "description": "Applicability scope ('global' or 'domain').",
-            },
-            "stack_tags": {
-                "type": "array",
-                "items": {"type": "string"},
-                "description": "Stack tags governing automatic activation of this component.",
-            },
-            "metadata": {
-                "type": "object",
-                "properties": {},
-                "additionalProperties": True,
-                "description": "Optional structured metadata (e.g., execution_mode, hook trigger, guardrail rules).",
-            },
-            "source_project_path": {
-                "type": "string",
-                "description": "Optional workspace path where the component was authored.",
-            },
-        },
-        "required": ["component_type", "slug", "title", "description", "content"],
-    },
-    MCPToolName.PUBLISH_SKILL: {
-        "$schema": JSON_SCHEMA_DRAFT_07_URI,
-        "type": "object",
-        "additionalProperties": False,
-        "properties": {
-            "slug": {
-                "type": "string",
-                "description": "Unique kebab-case skill identifier.",
-            },
-            "description": {
-                "type": "string",
-                "description": "Trigger description explaining when the agent should activate this skill.",
-            },
-            "instructions_md": {
-                "type": "string",
-                "description": "Full Markdown instructions (SKILL.md body) for executing the skill.",
-            },
-            "stack_tags": {
-                "type": "array",
-                "items": {"type": "string"},
-                "description": "Technology stack tags associated with the skill.",
-            },
-            "helper_scripts": {
-                "type": "object",
-                "additionalProperties": {"type": "string"},
-                "description": "Optional mapping of relative script filenames to script contents.",
-            },
-            "source_project_path": {
-                "type": "string",
-                "description": "Optional workspace path from which the skill is published.",
-            },
-        },
-        "required": ["slug", "description", "instructions_md"],
-    },
-    MCPToolName.QUERY_CONTEXT_GRAPH: {
-        "$schema": JSON_SCHEMA_DRAFT_07_URI,
-        "type": "object",
-        "additionalProperties": False,
-        "properties": {
-            "workspace_path": {
-                "type": "string",
-                "description": "Absolute path to the project workspace containing the .context/ directory.",
-            },
-            "node_id": {
-                "type": "string",
-                "default": "",
-                "description": "Optional target node ID (e.g., 'mod-python-core') to center the subgraph query; empty returns the full graph.",
-            },
-            "depth": {
-                "type": "integer",
-                "default": 2,
-                "description": "Neighborhood traversal depth around node_id.",
-            },
-        },
-        "required": ["workspace_path"],
-    },
-    MCPToolName.UPSERT_CONTEXT_NODE: {
-        "$schema": JSON_SCHEMA_DRAFT_07_URI,
-        "type": "object",
-        "additionalProperties": False,
-        "properties": {
-            "workspace_path": {
-                "type": "string",
-                "description": "Absolute path to the project workspace containing .context/.",
-            },
-            "entity_class": {
-                "type": "string",
-                "enum": CONTEXT_ENTITY_CLASS_VALUES,
-                "description": "Ontology class of the context node ('Module', 'Contract', or 'Decision').",
-            },
-            "node_id": {
-                "type": "string",
-                "description": "Canonical node identifier (e.g., 'mod-python-core', 'contract-mcp-and-http-api').",
-            },
-            "name": {
-                "type": "string",
-                "description": "Human-readable display title of the context node.",
-            },
-            "files": {
-                "type": "array",
-                "items": {"type": "string"},
-                "description": "List of relative repository file paths governed or implemented by this node.",
-            },
-            "body_md": {
-                "type": "string",
-                "description": "Markdown body describing the architecture, contracts, and data flow of the node.",
-            },
-            "trace_note": {
-                "type": "string",
-                "description": "Audit log entry appended to the 'AI Traces' section of the node.",
-            },
-            "stack": {
-                "type": "array",
-                "items": {"type": "string"},
-                "description": "Optional list of stack tags for this node.",
-            },
-            "depends_on": {
-                "type": "array",
-                "items": {"type": "string"},
-                "description": "Optional list of node IDs that this node depends on.",
-            },
-            "implements": {
-                "type": "array",
-                "items": {"type": "string"},
-                "description": "Optional list of Contract node IDs implemented by this node.",
-            },
-            "governed_by": {
-                "type": "array",
-                "items": {"type": "string"},
-                "description": "Optional list of Decision (ADR) node IDs governing this node.",
-            },
-            "status": {
-                "type": "string",
-                "enum": CONTEXT_ENTITY_STATUS_VALUES,
-                "default": ContextEntityStatus.ACTIVE.value,
-                "description": "Lifecycle status of the node ('Active', 'Draft', or 'Deprecated').",
-            },
-            "conversation_id": {
-                "type": "string",
-                "default": "",
-                "description": "Optional active session conversation ID used to mark context sync in Redis.",
-            },
-        },
-        "required": [
-            "workspace_path",
-            "entity_class",
-            "node_id",
-            "name",
-            "files",
-            "body_md",
-            "trace_note",
-        ],
-    },
-    MCPToolName.GET_FACTORY_STATUS: {
-        "$schema": JSON_SCHEMA_DRAFT_07_URI,
-        "type": "object",
-        "additionalProperties": False,
-        "properties": {
-            "workspace_path": {
-                "type": "string",
-                "default": "",
-                "description": "Optional workspace path to include local .context/ graph validation in the status report.",
-            },
-        },
-    },
-    MCPToolName.MANAGE_DECISION_PROVIDERS: {
-        "$schema": JSON_SCHEMA_DRAFT_07_URI,
-        "type": "object",
-        "additionalProperties": False,
-        "properties": {
-            "action": {
-                "type": "string",
-                "enum": PROVIDER_ACTION_VALUES,
-                "default": PROVIDER_ACTION_LIST,
-                "description": "Operation to perform on Tier 2 providers ('list' or 'update').",
-            },
-            "name": {
-                "type": "string",
-                "default": "",
-                "description": "Provider name (required when action is 'update').",
-            },
-            "priority": {
-                "type": "integer",
-                "description": "Optional new routing priority (lower number = higher priority).",
-            },
-            "enabled": {
-                "type": "boolean",
-                "description": "Optional flag to enable or disable the provider at runtime.",
-            },
-            "reset_circuit": {
-                "type": "boolean",
-                "default": False,
-                "description": "Whether to reset the provider's circuit breaker state.",
-            },
-        },
-    },
+    MCPToolName.RUN_MAINTENANCE: (
+        "Run deterministic database maintenance: deduplicate session compactions, prune aged hook events, and execute VACUUM."
+    ),
 }
 
 
 class CoopMCPGateway:
-    """Адаптер протокола `MCPServer` (`Streamable HTTP /mcp`) с регистрацией 8 аннотированных инструментов."""
+    """Нативный транспортный адаптер `MCPServer` (`Streamable HTTP /mcp`) с 10 тулами, 4 ресурсами и 3 промптами."""
 
-    def __init__(self, app: FastAPI, service: CoopMCPToolService) -> None:
+    def __init__(
+        self,
+        app: FastAPI,
+        service: CoopMCPToolService,
+        *,
+        extensions: Sequence[Extension] | None = None,
+    ) -> None:
         self._app: FastAPI = app
         self._service: CoopMCPToolService = service
-        self._fastmcp: Any = self._try_build_fastmcp()
+        self._extensions: Sequence[Extension] | None = extensions
+        self._mcp_server: MCPServer = self._build_mcp_server(extensions=extensions)
+
+    @property
+    def mcp_server(self) -> MCPServer:
+        """Возвращает нативный экземпляр `MCPServer` (`mcp>=2.3.0`)."""
+        return self._mcp_server
 
     @property
     def has_native_fastmcp(self) -> bool:
-        """Возвращает `True`, если в окружении инициализирован `MCPServer` (`mcp>=2.0`)."""
-        return self._fastmcp is not None
+        """Возвращает `True`, подтверждая работу через нативный `MCPServer`."""
+        return self._mcp_server is not None
 
-    def _try_build_fastmcp(self) -> Any:
-        """Создаёт `MCPServer` (`mcp>=2.0`), регистрирует 8 инструментов с `ToolAnnotations` и синхронизирует `TOOL_INPUT_SCHEMAS`."""
-        try:
-            mcpserver_mod = importlib.import_module("mcp.server.mcpserver")
-            types_mod = importlib.import_module("mcp.types")
-        except ImportError:
-            return None
+    @staticmethod
+    def _build_transport_security(settings: CoreSettings) -> TransportSecuritySettings:
+        """Конфигурирует DNS rebinding защиту так, чтобы исключить ложные `421 Invalid Host`."""
+        explicit_hosts = settings.mcp_allowed_hosts_list
+        if explicit_hosts:
+            return TransportSecuritySettings(
+                enable_dns_rebinding_protection=True,
+                allowed_hosts=explicit_hosts,
+            )
+        if settings.host in LOCALHOST_BIND_HOSTS and not settings.public_base_url.strip():
+            return TransportSecuritySettings(
+                enable_dns_rebinding_protection=True,
+                allowed_hosts=list(LOCALHOST_ALLOWED_PATTERNS),
+            )
+        return TransportSecuritySettings(enable_dns_rebinding_protection=False)
 
-        mcpserver_cls = getattr(mcpserver_mod, "MCPServer", None)
-        annotations_cls = getattr(types_mod, "ToolAnnotations", None)
-        if mcpserver_cls is None:
-            return None
-
-        mcp_server = mcpserver_cls(
+    def _build_mcp_server(
+        self,
+        *,
+        extensions: Sequence[Extension] | None = None,
+    ) -> MCPServer:
+        """Создаёт `MCPServer`, регистрирует 10 тулов, 4 ресурса, 3 промпта и `session_manager`."""
+        settings: CoreSettings = getattr(self._app.state, "settings", None) or get_settings()
+        mcp_server = MCPServer(
             name=MCP_SERVER_NAME,
+            title=MCP_SERVER_TITLE,
             version=__version__,
+            instructions=MCP_SERVER_INSTRUCTIONS,
+            extensions=extensions,
         )
 
-        method_map = self._tool_handler_map()
-        for tool_enum, handler in method_map.items():
-            raw_ann = TOOL_ANNOTATIONS[tool_enum]
-            ann_obj: Any = (
-                annotations_cls.model_validate(raw_ann)
-                if annotations_cls is not None
-                else raw_ann
+        self._register_tools(mcp_server)
+        register_mcp_resources(mcp_server, self._service)
+        register_mcp_prompts(mcp_server)
+
+        mcp_server.streamable_http_app(
+            streamable_http_path=MCP_HTTP_PATH,
+            json_response=True,
+            stateless_http=True,
+            host=settings.host,
+            transport_security=self._build_transport_security(settings),
+        )
+        return mcp_server
+
+    def _register_tools(self, mcp_server: MCPServer) -> None:
+        """Регистрирует 10 облачных инструментов в `MCPServer` без `workspace_path` и `tenant_id` в схемах."""
+        service = self._service
+
+        async def coop_search_memory(
+            query: Annotated[
+                str,
+                Field(description="Natural language search query or error message to match against memories."),
+            ],
+            stack_tags: Annotated[
+                list[str] | None,
+                Field(description="Optional technology stack tags to filter relevant memories (e.g. ['python', 'fastapi'])."),
+            ] = None,
+            limit: Annotated[
+                int,
+                Field(description="Maximum number of top-ranked memory records to return."),
+            ] = DEFAULT_SEARCH_MEMORY_LIMIT,
+            include_compactions: Annotated[
+                bool,
+                Field(description="Whether to also search archived post-compaction session summaries."),
+            ] = False,
+            project_id: Annotated[
+                str,
+                Field(description="Optional logical project slug to scope memory and compaction results."),
+            ] = "",
+        ) -> dict[str, Any]:
+            return await service.search_memory(
+                query=query,
+                stack_tags=stack_tags,
+                limit=limit,
+                include_compactions=include_compactions,
+                project_id=project_id,
             )
+
+        async def coop_learn_memory(
+            title: Annotated[
+                str,
+                Field(description="Concise title summarizing the resolved issue or architectural lesson."),
+            ],
+            error_symptom: Annotated[
+                str,
+                Field(description="Exact error symptom, stack trace pattern, or failure condition."),
+            ],
+            solution: Annotated[
+                str,
+                Field(description="Verified root cause explanation and step-by-step fix."),
+            ],
+            stack_tags: Annotated[
+                list[str] | None,
+                Field(description="Technology stack tags associated with this memory (defaults to ['global'])."),
+            ] = None,
+            scope: Annotated[
+                str,
+                Field(description="Visibility scope of the memory ('global' or 'domain')."),
+            ] = ScopeType.GLOBAL.value,
+            project_id: Annotated[
+                str,
+                Field(description="Optional logical project slug where the fix was discovered."),
+            ] = "",
+        ) -> dict[str, Any]:
+            return await service.learn_memory(
+                title=title,
+                error_symptom=error_symptom,
+                solution=solution,
+                stack_tags=stack_tags,
+                scope=scope,
+                project_id=project_id,
+            )
+
+        async def coop_get_skill(
+            slug: Annotated[
+                str,
+                Field(description="Unique kebab-case slug of the Harness skill or rule to load."),
+            ],
+        ) -> dict[str, Any]:
+            return await service.get_skill(slug=slug)
+
+        async def coop_propose_harness_edit(
+            component_type: Annotated[
+                str,
+                Field(description="Target Harness component category (system_prompt, guardrail, skill, tool_guidance, script, subagent, middleware)."),
+            ],
+            slug: Annotated[
+                str,
+                Field(description="Unique kebab-case identifier for the component."),
+            ],
+            title: Annotated[
+                str,
+                Field(description="Human-readable title of the Harness component."),
+            ],
+            description: Annotated[
+                str,
+                Field(description="Summary of when and why this component should be applied."),
+            ],
+            content: Annotated[
+                str,
+                Field(description="Full Markdown body or executable script content of the component."),
+            ],
+            scope: Annotated[
+                str,
+                Field(description="Applicability scope ('global' or 'domain')."),
+            ] = ScopeType.GLOBAL.value,
+            stack_tags: Annotated[
+                list[str] | None,
+                Field(description="Stack tags governing automatic activation of this component."),
+            ] = None,
+            metadata: Annotated[
+                dict[str, Any] | None,
+                Field(description="Optional structured metadata (e.g. execution_mode, hook trigger, guardrail rules)."),
+            ] = None,
+            project_id: Annotated[
+                str,
+                Field(description="Optional logical project slug where the component was authored."),
+            ] = "",
+        ) -> dict[str, Any]:
+            return await service.propose_harness_edit(
+                component_type=component_type,
+                slug=slug,
+                title=title,
+                description=description,
+                content=content,
+                scope=scope,
+                stack_tags=stack_tags,
+                metadata=metadata,
+                project_id=project_id,
+            )
+
+        async def coop_publish_skill(
+            slug: Annotated[
+                str,
+                Field(description="Unique kebab-case skill identifier."),
+            ],
+            description: Annotated[
+                str,
+                Field(description="Trigger description explaining when the agent should activate this skill."),
+            ],
+            instructions_md: Annotated[
+                str,
+                Field(description="Full Markdown instructions (SKILL.md body) for executing the skill."),
+            ],
+            stack_tags: Annotated[
+                list[str] | None,
+                Field(description="Technology stack tags associated with the skill."),
+            ] = None,
+            helper_scripts: Annotated[
+                dict[str, str] | None,
+                Field(description="Optional mapping of relative script filenames to script contents."),
+            ] = None,
+            project_id: Annotated[
+                str,
+                Field(description="Optional logical project slug from which the skill is published."),
+            ] = "",
+        ) -> dict[str, Any]:
+            return await service.publish_skill(
+                slug=slug,
+                description=description,
+                instructions_md=instructions_md,
+                stack_tags=stack_tags,
+                helper_scripts=helper_scripts,
+                project_id=project_id,
+            )
+
+        async def coop_query_context_graph(
+            project_id: Annotated[
+                str,
+                Field(description="Optional logical project slug stored in cloud Context Graph; empty returns all tenant nodes."),
+            ] = "",
+            node_id: Annotated[
+                str,
+                Field(description="Optional target node ID (e.g. 'mod-python-core') to center the subgraph query; empty returns the full graph."),
+            ] = "",
+            depth: Annotated[
+                int,
+                Field(description="Neighborhood traversal depth around node_id."),
+            ] = DEFAULT_SUBGRAPH_DEPTH,
+        ) -> dict[str, Any]:
+            return await service.query_context_graph(
+                project_id=project_id,
+                node_id=node_id,
+                depth=depth,
+            )
+
+        async def coop_upsert_context_node(
+            entity_class: Annotated[
+                str,
+                Field(description="Ontology class of the context node ('Module', 'Contract', or 'Decision')."),
+            ],
+            node_id: Annotated[
+                str,
+                Field(description="Canonical node identifier (e.g. 'mod-python-core', 'contract-mcp-and-http-api')."),
+            ],
+            name: Annotated[
+                str,
+                Field(description="Human-readable display title of the context node."),
+            ],
+            files: Annotated[
+                list[str],
+                Field(description="List of relative repository file paths governed or implemented by this node."),
+            ],
+            body_md: Annotated[
+                str,
+                Field(description="Markdown body describing the architecture, contracts, and data flow of the node."),
+            ],
+            trace_note: Annotated[
+                str,
+                Field(description="Audit log entry appended to the 'AI Traces' section of the node."),
+            ],
+            project_id: Annotated[
+                str,
+                Field(description="Logical project slug owning this node in PostgreSQL."),
+            ] = DEFAULT_PROJECT_SLUG,
+            stack: Annotated[
+                list[str] | None,
+                Field(description="Optional list of stack tags for this node."),
+            ] = None,
+            depends_on: Annotated[
+                list[str] | None,
+                Field(description="Optional list of node IDs that this node depends on."),
+            ] = None,
+            implements: Annotated[
+                list[str] | None,
+                Field(description="Optional list of Contract node IDs implemented by this node."),
+            ] = None,
+            governed_by: Annotated[
+                list[str] | None,
+                Field(description="Optional list of Decision (ADR) node IDs governing this node."),
+            ] = None,
+            status: Annotated[
+                str,
+                Field(description="Lifecycle status of the node ('Active', 'Draft', or 'Deprecated')."),
+            ] = ContextEntityStatus.ACTIVE.value,
+            conversation_id: Annotated[
+                str,
+                Field(description="Optional active session conversation ID used to mark context sync in Redis."),
+            ] = "",
+        ) -> dict[str, Any]:
+            return await service.upsert_context_node(
+                entity_class=entity_class,
+                node_id=node_id,
+                name=name,
+                files=files,
+                body_md=body_md,
+                trace_note=trace_note,
+                project_id=project_id,
+                stack=stack,
+                depends_on=depends_on,
+                implements=implements,
+                governed_by=governed_by,
+                status=status,
+                conversation_id=conversation_id,
+            )
+
+        async def coop_get_factory_status(
+            project_id: Annotated[
+                str,
+                Field(description="Optional logical project slug to include cloud Context Graph validation in the status report."),
+            ] = "",
+        ) -> dict[str, Any]:
+            return await service.get_factory_status(project_id=project_id)
+
+        async def coop_manage_decision_providers(
+            action: Annotated[
+                str,
+                Field(description="Operation to perform on Tier 2 providers ('list' or 'update')."),
+            ] = PROVIDER_ACTION_LIST,
+            name: Annotated[
+                str,
+                Field(description="Provider name (required when action is 'update')."),
+            ] = "",
+            priority: Annotated[
+                int | None,
+                Field(description="Optional new routing priority (lower number = higher priority)."),
+            ] = None,
+            enabled: Annotated[
+                bool | None,
+                Field(description="Optional flag to enable or disable the provider at runtime."),
+            ] = None,
+            reset_circuit: Annotated[
+                bool,
+                Field(description="Whether to reset the provider's circuit breaker state."),
+            ] = False,
+        ) -> dict[str, Any]:
+            return await service.manage_decision_providers(
+                action=action,
+                name=name,
+                priority=priority,
+                enabled=enabled,
+                reset_circuit=reset_circuit,
+            )
+
+        async def coop_run_maintenance(
+            retention_days: Annotated[
+                int,
+                Field(description="Retention window in days for pruning aged hook_events rows."),
+            ] = DEFAULT_HOOK_RETENTION_DAYS,
+            deduplicate_compactions: Annotated[
+                bool,
+                Field(description="Whether to deduplicate older session compaction checkpoints per conversation."),
+            ] = True,
+            vacuum_full: Annotated[
+                bool,
+                Field(description="Whether to run VACUUM FULL ANALYZE instead of lightweight VACUUM ANALYZE."),
+            ] = False,
+        ) -> dict[str, Any]:
+            return await service.run_maintenance(
+                retention_days=retention_days,
+                deduplicate_compactions=deduplicate_compactions,
+                vacuum_full=vacuum_full,
+            )
+
+        wrappers: dict[MCPToolName, Any] = {
+            MCPToolName.SEARCH_MEMORY: coop_search_memory,
+            MCPToolName.LEARN_MEMORY: coop_learn_memory,
+            MCPToolName.GET_SKILL: coop_get_skill,
+            MCPToolName.PROPOSE_HARNESS_EDIT: coop_propose_harness_edit,
+            MCPToolName.PUBLISH_SKILL: coop_publish_skill,
+            MCPToolName.QUERY_CONTEXT_GRAPH: coop_query_context_graph,
+            MCPToolName.UPSERT_CONTEXT_NODE: coop_upsert_context_node,
+            MCPToolName.GET_FACTORY_STATUS: coop_get_factory_status,
+            MCPToolName.MANAGE_DECISION_PROVIDERS: coop_manage_decision_providers,
+            MCPToolName.RUN_MAINTENANCE: coop_run_maintenance,
+        }
+
+        for tool_enum, wrapper_fn in wrappers.items():
+            raw_ann = TOOL_ANNOTATIONS[tool_enum]
             mcp_server.add_tool(
-                handler,
+                wrapper_fn,
                 name=tool_enum.value,
                 title=str(raw_ann.get("title") or tool_enum.value),
                 description=TOOL_DESCRIPTIONS[tool_enum],
-                annotations=ann_obj,
+                annotations=ToolAnnotations.model_validate(raw_ann),
             )
 
-            # Принудительно синхронизируем каноническую JSON Schema Draft-07 без `anyOf: null`
-            tool_manager = getattr(mcp_server, "_tool_manager", None)
-            tools_dict = getattr(tool_manager, "_tools", None)
-            if isinstance(tools_dict, dict) and tool_enum.value in tools_dict:
-                tool_entry = tools_dict[tool_enum.value]
-                if hasattr(tool_entry, "parameters"):
-                    tool_entry.parameters = dict(TOOL_INPUT_SCHEMAS[tool_enum])
-
-        return mcp_server
-
     def _tool_handler_map(self) -> dict[MCPToolName, Any]:
-        """Возвращает отображение канонических имён `MCPToolName` на асинхронные методы `CoopMCPToolService`."""
+        """Возвращает отображение канонических имён `MCPToolName` на асинхронные методы сервиса."""
         return {
             MCPToolName.SEARCH_MEMORY: self._service.search_memory,
             MCPToolName.LEARN_MEMORY: self._service.learn_memory,
+            MCPToolName.GET_SKILL: self._service.get_skill,
             MCPToolName.PROPOSE_HARNESS_EDIT: self._service.propose_harness_edit,
             MCPToolName.PUBLISH_SKILL: self._service.publish_skill,
             MCPToolName.QUERY_CONTEXT_GRAPH: self._service.query_context_graph,
             MCPToolName.UPSERT_CONTEXT_NODE: self._service.upsert_context_node,
             MCPToolName.GET_FACTORY_STATUS: self._service.get_factory_status,
             MCPToolName.MANAGE_DECISION_PROVIDERS: self._service.manage_decision_providers,
+            MCPToolName.RUN_MAINTENANCE: self._service.run_maintenance,
         }
 
     def list_tools_payload(self) -> list[dict[str, Any]]:
-        """Формирует список спецификаций всех 8 инструментов в формате ответа `tools/list` (MCP 2025-03-26+)."""
-        return [
-            {
-                "name": tool_enum.value,
-                "title": str(TOOL_ANNOTATIONS[tool_enum].get("title") or tool_enum.value),
-                "description": TOOL_DESCRIPTIONS[tool_enum],
-                "inputSchema": dict(TOOL_INPUT_SCHEMAS[tool_enum]),
-                "annotations": dict(TOOL_ANNOTATIONS[tool_enum]),
-            }
-            for tool_enum in MCPToolName
-        ]
+        """Возвращает спецификации всех зарегистрированных инструментов из единого реестра `MCPServer`."""
+        payload: list[dict[str, Any]] = []
+        for tool in self._mcp_server._tool_manager.list_tools():
+            annotations_dict = (
+                tool.annotations.model_dump(by_alias=True, exclude_none=True)
+                if tool.annotations is not None
+                else {}
+            )
+            payload.append(
+                {
+                    "name": tool.name,
+                    "title": tool.title or tool.name,
+                    "description": tool.description or "",
+                    "inputSchema": dict(tool.parameters),
+                    "annotations": annotations_dict,
+                }
+            )
+        return payload
 
     async def call_tool(
         self,
@@ -538,209 +617,34 @@ class CoopMCPGateway:
         }
         return await handler(**clean_args)
 
-    async def handle_jsonrpc(
-        self,
-        payload: dict[str, Any],
-    ) -> dict[str, Any] | None:
-        """Обрабатывает одиночное JSON-RPC 2.0 сообщение протокола MCP (`Streamable HTTP`)."""
-        req_id = payload.get("id")
-        method = str(payload.get("method", "")).strip()
-        params = payload.get("params")
-        params_dict: dict[str, Any] = dict(params) if isinstance(params, dict) else {}
-
-        if method.startswith("notifications/") or req_id is None and not method:
-            return None
-
-        if method == "initialize":
-            protocol_ver = str(
-                params_dict.get("protocolVersion") or MCP_PROTOCOL_VERSION
+    def mount(self, app: FastAPI) -> None:
+        """Монтирует нативный `StreamableHTTPASGIApp` как `Route('/mcp')` без 307-редиректов."""
+        app.router.routes[:] = [
+            route
+            for route in app.router.routes
+            if getattr(route, "path", None) != MCP_HTTP_PATH
+        ]
+        app.router.routes.append(
+            Route(
+                MCP_HTTP_PATH,
+                endpoint=StreamableHTTPASGIApp(self._mcp_server.session_manager),
+                methods=["GET", "POST", "DELETE"],
             )
-            return {
-                "jsonrpc": JSONRPC_VERSION,
-                "id": req_id,
-                "result": {
-                    "protocolVersion": protocol_ver,
-                    "capabilities": {
-                        "tools": {"listChanged": False},
-                    },
-                    "serverInfo": {
-                        "name": MCP_SERVER_NAME,
-                        "version": __version__,
-                    },
-                },
-            }
-
-        if method == "ping":
-            return {"jsonrpc": JSONRPC_VERSION, "id": req_id, "result": {}}
-
-        if method == "tools/list":
-            return {
-                "jsonrpc": JSONRPC_VERSION,
-                "id": req_id,
-                "result": {"tools": self.list_tools_payload()},
-            }
-
-        if method == "resources/list":
-            return {
-                "jsonrpc": JSONRPC_VERSION,
-                "id": req_id,
-                "result": {"resources": []},
-            }
-
-        if method == "resources/templates/list":
-            return {
-                "jsonrpc": JSONRPC_VERSION,
-                "id": req_id,
-                "result": {"resourceTemplates": []},
-            }
-
-        if method == "prompts/list":
-            return {
-                "jsonrpc": JSONRPC_VERSION,
-                "id": req_id,
-                "result": {"prompts": []},
-            }
-
-        if method == "tools/call":
-            tool_name = str(params_dict.get("name", "")).strip()
-            raw_args = params_dict.get("arguments")
-            tool_args = dict(raw_args) if isinstance(raw_args, dict) else {}
-            try:
-                result_data = await self.call_tool(tool_name, tool_args)
-                serialized = json.dumps(result_data, ensure_ascii=False)
-                return {
-                    "jsonrpc": JSONRPC_VERSION,
-                    "id": req_id,
-                    "result": {
-                        "content": [{"type": "text", "text": serialized}],
-                        "structuredContent": result_data,
-                        "isError": False,
-                    },
-                }
-            except KeyError as exc:
-                return {
-                    "jsonrpc": JSONRPC_VERSION,
-                    "id": req_id,
-                    "error": {
-                        "code": JSONRPC_INVALID_PARAMS,
-                        "message": str(exc),
-                    },
-                }
-            except Exception as exc:  # noqa: BLE001
-                error_payload = {"error": str(exc), "tool": tool_name}
-                return {
-                    "jsonrpc": JSONRPC_VERSION,
-                    "id": req_id,
-                    "result": {
-                        "content": [
-                            {
-                                "type": "text",
-                                "text": json.dumps(error_payload, ensure_ascii=False),
-                            }
-                        ],
-                        "structuredContent": error_payload,
-                        "isError": True,
-                    },
-                }
-
-        return {
-            "jsonrpc": JSONRPC_VERSION,
-            "id": req_id,
-            "error": {
-                "code": JSONRPC_METHOD_NOT_FOUND,
-                "message": f"Method '{method}' not found",
-            },
-        }
+        )
 
     @asynccontextmanager
     async def run_lifespan(self) -> AsyncIterator[None]:
-        """Управляет жизненным циклом MCP-шлюза внутри `lifespan` приложения FastAPI."""
-        yield
-
-    def mount(self, app: FastAPI) -> None:
-        """Регистрирует эндпоинт `/mcp` (`Streamable HTTP` POST/GET/DELETE) в маршрутизаторе FastAPI."""
-
-        @app.post(MCP_HTTP_PATH, tags=["mcp"])
-        async def mcp_post_endpoint(request: Request) -> Response:
-            try:
-                body = await request.json()
-            except Exception:  # noqa: BLE001
-                return JSONResponse(
-                    status_code=400,
-                    content={
-                        "jsonrpc": JSONRPC_VERSION,
-                        "id": None,
-                        "error": {
-                            "code": JSONRPC_PARSE_ERROR,
-                            "message": "Invalid JSON payload",
-                        },
-                    },
-                )
-
-            if isinstance(body, list):
-                if not body:
-                    return JSONResponse(
-                        status_code=400,
-                        content={
-                            "jsonrpc": JSONRPC_VERSION,
-                            "id": None,
-                            "error": {
-                                "code": JSONRPC_INVALID_REQUEST,
-                                "message": "Empty JSON-RPC batch",
-                            },
-                        },
-                    )
-                replies: list[dict[str, Any]] = []
-                for item in body:
-                    if isinstance(item, dict):
-                        item_reply = await self.handle_jsonrpc(item)
-                        if item_reply is not None:
-                            replies.append(item_reply)
-                if not replies:
-                    return Response(status_code=202)
-                return JSONResponse(content=replies)
-
-            if not isinstance(body, dict):
-                return JSONResponse(
-                    status_code=400,
-                    content={
-                        "jsonrpc": JSONRPC_VERSION,
-                        "id": None,
-                        "error": {
-                            "code": JSONRPC_INVALID_REQUEST,
-                            "message": "Expected JSON-RPC object",
-                        },
-                    },
-                )
-
-            reply = await self.handle_jsonrpc(body)
-            if reply is None:
-                return Response(status_code=202)
-            return JSONResponse(content=reply)
-
-        @app.get(MCP_HTTP_PATH, tags=["mcp"])
-        async def mcp_get_endpoint() -> JSONResponse:
-            return JSONResponse(
-                content={
-                    "server": MCP_SERVER_NAME,
-                    "version": __version__,
-                    "protocolVersion": MCP_PROTOCOL_VERSION,
-                    "transport": "streamable-http",
-                    "tools": [t.value for t in MCPToolName],
-                }
-            )
-
-        @app.delete(MCP_HTTP_PATH, tags=["mcp"])
-        async def mcp_delete_endpoint() -> Response:
-            return Response(status_code=204)
+        """Запускает и корректно завершает `session_manager` нативного `MCPServer`."""
+        async with self._mcp_server.session_manager.run():
+            yield
 
 
 __all__ = [
-    "JSON_SCHEMA_DRAFT_07_URI",
     "MCP_PROTOCOL_VERSION",
+    "MCP_SERVER_INSTRUCTIONS",
     "MCP_SERVER_NAME",
+    "MCP_SERVER_TITLE",
     "TOOL_ANNOTATIONS",
     "TOOL_DESCRIPTIONS",
-    "TOOL_INPUT_SCHEMAS",
     "CoopMCPGateway",
 ]

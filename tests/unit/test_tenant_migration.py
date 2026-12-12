@@ -130,8 +130,8 @@ def test_schema_ddl_zero_data_loss_migrations_and_backfills() -> None:
     assert "UPDATE project_context_nodes n" in SCHEMA_DDL
     assert "UPDATE projects p" in SCHEMA_DDL
 
-    # Инвариант Плана 1: MCPToolName остаётся ровно на 8 инструментах до Плана 2
-    assert len(MCPToolName) == 8
+    # План 2 расширил MCPToolName с 8 до 10 облачных инструментов
+    assert len(MCPToolName) == 10
 
 
 @pytest.mark.asyncio

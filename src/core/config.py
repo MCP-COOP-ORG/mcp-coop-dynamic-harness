@@ -52,6 +52,7 @@ DEFAULT_AUTH_CODE_TTL_SECONDS: int = 300
 DEFAULT_OAUTH_SCOPES: tuple[str, ...] = ("mcp:read", "mcp:write", "mcp:admin")
 DEFAULT_OAUTH_SCOPES_STR: str = "mcp:read mcp:write mcp:admin"
 X_TENANT_ID_HEADER: str = "X-Tenant-ID"
+DEFAULT_MCP_ALLOWED_HOSTS: str = ""
 
 
 class CoreSettings(BaseSettings):
@@ -338,6 +339,11 @@ class CoreSettings(BaseSettings):
         validation_alias=AliasChoices("MCP_COOP_DEFAULT_TENANT_ID", "DEFAULT_TENANT_ID"),
         description="Fallback tenant identifier used in local dev mode and legacy row backfill.",
     )
+    mcp_allowed_hosts: str = Field(
+        default=DEFAULT_MCP_ALLOWED_HOSTS,
+        validation_alias=AliasChoices("MCP_COOP_MCP_ALLOWED_HOSTS", "MCP_ALLOWED_HOSTS"),
+        description="Comma-separated Host headers allowed by MCP DNS rebinding protection.",
+    )
 
     @property
     def decisions_api_configured(self) -> bool:
@@ -383,6 +389,11 @@ class CoreSettings(BaseSettings):
         if not tokens:
             return DEFAULT_OAUTH_SCOPES
         return tuple(dict.fromkeys(tokens))
+
+    @property
+    def mcp_allowed_hosts_list(self) -> list[str]:
+        """Возвращает нормализованный список разрешённых Host-заголовков для защиты MCP-шлюза."""
+        return [item.strip() for item in self.mcp_allowed_hosts.split(",") if item.strip()]
 
     @property
     def has_insecure_oauth_secret(self) -> bool:

@@ -306,12 +306,14 @@ class MCPToolName(StrEnum):
 
     SEARCH_MEMORY = "coop_search_memory"
     LEARN_MEMORY = "coop_learn_memory"
+    GET_SKILL = "coop_get_skill"
     PROPOSE_HARNESS_EDIT = "coop_propose_harness_edit"
     PUBLISH_SKILL = "coop_publish_skill"
     QUERY_CONTEXT_GRAPH = "coop_query_context_graph"
     UPSERT_CONTEXT_NODE = "coop_upsert_context_node"
     GET_FACTORY_STATUS = "coop_get_factory_status"
     MANAGE_DECISION_PROVIDERS = "coop_manage_decision_providers"
+    RUN_MAINTENANCE = "coop_run_maintenance"
 
 
 class AntigravityAuthMode(StrEnum):
