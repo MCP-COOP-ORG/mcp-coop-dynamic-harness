@@ -4,9 +4,9 @@ description: >-
   Use MCP-COOP cloud tools for semantic skills, cross-session memory, and architecture graph. Activate on PreInvocation skill hints, recurring bugs, planning, or architectural edits.
 ---
 
-# MCP-COOP Factory Cloud Workflow
+# MCP-COOP Dynamic Harness Cloud Workflow
 
-Use the connected `harness-factory` MCP 2+ server across all repositories without modifying local CLI configs.
+Use the connected `harness` MCP 2+ server across all repositories without modifying local CLI configs.
 
 ## Tool Routing Rules
 1. **Skill Hints (`[Available Skill Hint]: <slug>`)**: Immediately call `coop_get_skill(slug="<slug>")` to load full stack instructions before coding.

@@ -7,9 +7,9 @@ requires = ["hatchling>=1.25.0"]
 build-backend = "hatchling.build"
 
 [project]
-name = "mcp-coop-agentic-factory"
+name = "mcp-coop-dynamic-harness"
 version = "0.1.0"
-description = "Self-learning multi-agent context and memory factory (FastAPI + FastMCP Core Engine)"
+description = "Cloud-Native MCP 2+ Dynamic Harness with adaptive workspace memory, context graph, and lifecycle hooks (FastAPI + FastMCP)"
 readme = "README.md"
 requires-python = ">=3.12"
 license = { text = "MIT" }

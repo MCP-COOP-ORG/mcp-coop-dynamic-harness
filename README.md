@@ -1,122 +1,165 @@
-# 🏭 mcp-coop-agentic-factory
+# ⚡ mcp-coop-dynamic-harness
 
-**Автономный самообучающийся ИИ-харнес («Фабрика агентов»)** — глобальный центр управления знаниями, правилами, скиллами и хуками для 5 нативных ИИ-агентов (**Google Antigravity**, **Claude Code**, **Cursor**, **OpenAI Codex CLI**, **OpenCode CLI**).
+**MCP-COOP Dynamic Harness** — Cloud-Native платформа динамического контекста, гибридной кросс-проектной памяти и жизненных хуков для ИИ-агентов (**Google Antigravity**, **Claude Code**, **Cursor**, **OpenAI Codex CLI**, **OpenCode CLI**) поверх нативного протокола **MCP 2+ (`2026-07-28`)** и **OAuth 2.1**.
 
-Превращает любую локальную папку проекта в управляемую рабочую зону одной командой, не засоряя хост-машину, хранит профиль проекта и эволюционирующие компоненты в **PostgreSQL 18 (`pgvector`) + Redis 7** внутри Docker и переносит выученный инженерный опыт между проектами.
+Работает через единый ультра-тонкий глобальный плагин `plugins/mcp-coop/` (без локального CLI, без `rules/AGENTS.md` в репозиториях и без зависимости от локальной файловой системы), хранит знания с изоляцией по `(tenant_id, project_id)` в **PostgreSQL 18 (`pgvector`) + Redis 7** внутри Docker и предоставляет **10 Cloud Tools**, **4 Resources**, **3 Prompts**, **Tasks**, **Elicitation**, **MCP Apps** и **5-фазную шину хуков**.
+
+---
+
+## 🧠 Архитектура (Cloud-Native MCP 2+ & Global Thin Plugin)
+
+```mermaid
+flowchart LR
+    subgraph Client["Клиентский слой (Antigravity / Claude Code / Cursor)"]
+        Plugin["Глобальный плагин plugins/mcp-coop/\n(plugin.json + mcp_config.json [harness]\n+ hooks.json + skills/mcp-coop/SKILL.md)"]
+        Bridge["hooks/bridge.sh\n(POSIX sh, fail-open {}, <=3s)"]
+        Plugin --> Bridge
+    end
+
+    subgraph Core["Docker-ядро mcp-coop-dynamic-harness-core (127.0.0.1:8787)"]
+        Auth["Auth & OAuth 2.1\n(RFC 9728 / 8414 / 7591, PKCE S256, AuthContext)"]
+        MCP["Native MCPServer (/mcp, 2026-07-28)\n10 Tools | 4 Resources | 3 Prompts | Tasks | Elicitation | MCP Apps"]
+        Hooks["Lifecycle Hooks Bus (/api/hooks/*)\nSessionStart | PreInvocation | PreToolUse | PostToolUse | Stop"]
+        Engine["Domain Services\nDynamic RAG | DecisionEngine | ContextGraph | Maintenance | Visualizer"]
+
+        Auth --> MCP
+        Auth --> Hooks
+        MCP --> Engine
+        Hooks --> Engine
+    end
+
+    subgraph Storage["Изолированное хранилище знаний"]
+        PG[("PostgreSQL 18 + pgvector\nmcp_coop_dynamic_harness\n(10 таблиц, tenant_id + project_id)")]
+        Redis[("Redis 7 Alpine\n(сессии, счётчики, LangCache, статусы задач)")]
+    end
+
+    Plugin -- "Streamable HTTP (Bearer)" --> Auth
+    Bridge -- "HTTP POST (Bearer, fail-open)" --> Auth
+    Engine --> PG
+    Engine --> Redis
+```
+
+### Ключевые принципы
+1. **Global Thin Plugin (`plugins/mcp-coop/`):** подключается глобально один раз и обслуживает любые репозитории без генерации мусора в Git. Содержит только `plugin.json`, `mcp_config.json` (ключ `"harness"`), `hooks.json`, `hooks/bridge.sh` и компактный триггер `skills/mcp-coop/SKILL.md`.
+2. **Лимиты имён MCP-инструментов:** связка плагина `mcp-coop` и ключа `"harness"` даёт максимальное полное имя `mcp_mcp-coop_harness_coop_manage_decision_providers` длиной **51 символ** (с запасом под лимиты Cursor ≤ 60 и OpenAI/Anthropic/Gemini ≤ 64).
+3. **3-слойная доставка инструкций (без `rules/AGENTS.md` в плагине):** поле `instructions` в `MCPServer` + компактный `SKILL.md` + точечные подсказки из хуков (`PreInvocation`, `PostToolUse`, `Stop`).
+4. **Zero Local FS:** сервер ядра не читает и не пишет локальную ФС разработчика — весь граф контекста (`project_context_nodes`), память (`memories`), сводки `/compact` (`session_compactions`) и компоненты харнеса (`harness_components`) хранятся в PostgreSQL с изоляцией `(tenant_id, project_id)`.
 
 ---
 
 ## ⚡ Быстрый старт
 
-Перейдите в любую папку вашего проекта и выполните:
+### 1. Запуск Docker-стека
+Поднимите стек из 3 контейнеров (`mcp-coop-dynamic-harness-core`, `mcp-coop-dynamic-harness-postgres`, `mcp-coop-dynamic-harness-redis`):
 
 ```bash
-mcp-coop-agentic-factory init
-# или через bunx / npx:
-bunx mcp-coop-agentic-factory init
-npx mcp-coop-agentic-factory init
+docker compose -f docker/docker-compose.yml up -d --build
 ```
 
-**Что произойдёт автоматически:**
-1. Интерактивный TUI-визард (`@clack/prompts`) предложит выбрать целевого ИИ-агента и теги технологического стека проекта (`typescript`, `bun`, `python`, `fastapi`, `docker` и т.д.).
-2. В `~/.mcp-coop-agentic-factory/` синхронизируются файлы стека, создастся универсальный рантайм-лончер хуков `~/.mcp-coop-agentic-factory/bin/run-hook.sh` и поднимется глобальное Docker-ядро (`postgres`, `redis`, `core`).
-3. Профиль проекта (`agent_type`, `stack_tags`, `profile_overrides`) сохранится в таблицу `projects` в PostgreSQL (единый источник истины — без дублирующих JSON-конфигов в `.context/`).
-4. В рабочей папке сгенерируется нативный плагин/адаптер выбранного агента и развернётся локальный граф контекста `.context/` (`Graph-as-Code`: `schema.md` + `index.md` + `entities/`).
+Проверка готовности ядра:
+```bash
+curl -s http://127.0.0.1:8787/health
+# -> {"status": "ok", "service": "mcp-coop-dynamic-harness-core", "mcp_protocol": "2026-07-28", ...}
+```
+
+### 2. Подключение глобального плагина `plugins/mcp-coop/`
+Скопируйте или симлинкните директорию [`plugins/mcp-coop/`](./plugins/mcp-coop/) в глобальный каталог плагинов вашего агента (например, `~/.gemini/config/plugins/mcp-coop/` для Antigravity) и убедитесь, что `plugins/mcp-coop/hooks/bridge.sh` имеет права `+x`.
+
+Настройки окружения для `hooks/bridge.sh` (опционально):
+* `MCP_COOP_URL` — адрес ядра (по умолчанию `http://127.0.0.1:8787`).
+* `MCP_COOP_TOKEN` — Bearer-токен для облачного режима `AUTH_MODE=oauth`.
+* `MCP_COOP_PROJECT_ID` — явный логический slug проекта (если не задан, выводится на сервере из payload).
 
 ---
 
-## 🧠 Архитектура (4 слоя + Шина хуков с векторным отбором скриптов)
+## 🔐 Авторизация (`AUTH_MODE=dev` vs `AUTH_MODE=oauth`)
 
-```mermaid
-flowchart LR
-    CLI["1. CLI Инжектор (Bun / Node.js)\ninit | up | down | sync | status | harness | providers"] -->|Генерирует адаптер| Agent["Нативный ИИ-агент\n(Antigravity / Claude / Cursor / Codex / OpenCode)"]
-    Agent <-->|Hooks via run-hook.sh + MCP /mcp| Core["2. Docker-ядро (Python 3.12)\nFastAPI + FastMCP (127.0.0.1:8787)"]
-    Core <-->|3. Мульти-тировый арбитр| Decision["DecisionEngine + HookScriptDispatcher\nTier 1 (Local/Redis) -> Tier 2 (Provider Pool)"]
-    Core <-->|4. Самообучение и векторный поиск| Harness["Harness Engine\nPostgreSQL 18 (pgvector + FTS) + Redis 7"]
-```
+| Режим | Назначение | Поведение middleware и эндпоинтов |
+| :--- | :--- | :--- |
+| **`AUTH_MODE=dev`** *(по умолчанию локально)* | Локальный Docker на `127.0.0.1:8787` | Пропускает запросы без токена с `AuthContext(tenant_id="default", user_id="local-dev")`; поддерживает `X-Tenant-ID` для локальной отладки изоляции. |
+| **`AUTH_MODE=oauth`** *(облачный продакшен)* | Публичный HTTPS-инстанс за reverse proxy | Требует валидный JWT `Authorization: Bearer <token>` на `/mcp` и `/api/hooks/*`; при отсутствии возвращает `401` + `WWW-Authenticate: Bearer resource_metadata="..."`. Требует криптостойкий `JWT_SECRET` (≥32 байт) и `PUBLIC_BASE_URL`. |
 
-1. **Слой 1 — Dual-Runtime CLI Инжектор (`src/cli/`):** Работает как под **Bun**, так и под **Node.js**. Управляет жизненным циклом глобального Docker-стека, материализует файлы адаптеров и предоставляет тонкий HTTP-мост хуков (`hook_runner.ts`).
-2. **Слой 2 — Изолированное Docker-ядро (`~/.mcp-coop-agentic-factory/`):** Три контейнера:
-   * `mcp-coop-agentic-factory-core` (`127.0.0.1:8787`) — `FastAPI` + `FastMCP` (`Python 3.12 Slim`).
-   * `mcp-coop-agentic-factory-postgres` (`127.0.0.1:54329`) — `pgvector/pgvector:pg18` (БД `mcp_coop_agentic_factory`, пользователь `mcp_coop`).
-   * `mcp-coop-agentic-factory-redis` (`127.0.0.1:63799`) — `redis:7-alpine` (оперативный стейт сессий `session:{id}:meta`, анти-луп и LangCache).
-3. **Слой 3 — Шина хуков (`HookScriptDispatcher`) и `DecisionEngine` (`src/core/`):**
-   * Хуки (`session-start`, `pre-invocation`, `pre-tool-use`, `post-tool-use`, `stop`) работают как чистая шина событий.
-   * Исполняемые Python-скрипты (`component_type = 'script'`: `inject-context-map`, `track-file-changes`, `enforce-context-sync` и любые пользовательские скрипты) хранятся в PostgreSQL (`harness_components`) с векторами `embedding vector(768)` и отбираются под конкретный проект и событие через двухступенчатую воронку (`always` + семантический Top-K `pgvector`).
-4. **Слой 4 — Эволюционирующий `Harness` и `.context/` Graph-as-Code:** Цикл **Propose → Probe → Compose** с разделением знаний на глобальные (`global`) и стековые (`domain`).
+**Реализованные стандарты OAuth 2.1:**
+* `GET /.well-known/oauth-protected-resource` и `/.well-known/oauth-protected-resource/mcp` (RFC 9728).
+* `GET /.well-known/oauth-authorization-server` (RFC 8414).
+* `POST /oauth/register` — Dynamic Client Registration (RFC 7591).
+* `GET/POST /oauth/authorize` — Authorization Code с обязательным PKCE `S256`.
+* `POST /oauth/token` — обмен `authorization_code` и ротируемого `refresh_token` на JWT (`HS256`).
 
 ---
 
-## 💻 Команды CLI
+## 🔌 Поверхность MCP 2+ (`http://127.0.0.1:8787/mcp`)
+
+### 10 Cloud Tools
+Все инструменты изолированы по `tenant_id` из `AuthContext` и принимают логический `project_id`:
+
+| № | Инструмент | Тип | Расширение MCP 2+ | Назначение |
+| :- | :--- | :--- | :--- | :--- |
+| 1 | `coop_search_memory` | Read | — | 3-way гибридный поиск (`pgvector` + `tsvector` + `pg_trgm`) по `memories` и `session_compactions`. |
+| 2 | `coop_learn_memory` | Write | — | Сохранение проверенного симптома и решения ошибки с векторизацией. |
+| 3 | `coop_get_skill` | Read | — | Загрузка полного Markdown-контента скилла по `slug` (Progressive Disclosure). |
+| 4 | `coop_propose_harness_edit` | Write | **Elicitation** | Предложение и валидация (`Propose -> Probe -> Compose`) правила/guardrail/скрипта. |
+| 5 | `coop_publish_skill` | Write | **Elicitation** | Публикация нового скилла с RU/EN SEO `keywords` и авто-векторизацией. |
+| 6 | `coop_query_context_graph` | Read | **MCP Apps** | Извлечение подграфа знаний из PostgreSQL по `(tenant_id, project_id, node_id, depth)`. |
+| 7 | `coop_upsert_context_node` | Write | — | Создание/обновление узла графа в `project_context_nodes` с валидацией DAG. |
+| 8 | `coop_get_factory_status` | Read | **MCP Apps** | Статус PostgreSQL, Redis, эмбеддингов, провайдеров Tier 2 и метрик *(имя сохранено для совместимости)*. |
+| 9 | `coop_manage_decision_providers` | Write | — | Просмотр, приоритеты и сброс Circuit Breaker провайдеров тенанта (без утечки ключей). |
+| 10 | `coop_run_maintenance` | Write | **Tasks** | Асинхронная дистилляция, очистка старых событий и backfill эмбеддингов. |
+
+### 4 Resources (`coop://`)
+* `coop://factory/status` — текущее состояние платформы и счётчики таблиц *(URI сохранён для совместимости)*.
+* `coop://skills/catalog` — каталог доступных скиллов с SEO-тегами.
+* `coop://project/{project_id}/context-index` — облачный индекс контекстного графа проекта.
+* `coop://project/{project_id}/memories/recent` — последние зафиксированные уроки проекта.
+
+### 3 Prompts и Платформенные расширения
+* **Prompts:** `record-lesson`, `audit-harness`, `plan-with-context`.
+* **MCP Tasks (`io.modelcontextprotocol/tasks`):** асинхронное выполнение `coop_run_maintenance` с `tasks/get`, `tasks/list`, `tasks/result`, `tasks/cancel` и хранением в `mcp_tasks` + Redis.
+* **MCP Elicitation:** двухпротокольное подтверждение (MCP `2026-07-28` `InputRequiredResult` и `2025-*` `ctx.elicit()`) со структурированным fallback `confirmation_required`.
+* **MCP Apps (`ui://mcp-coop/*`):** self-contained HTML-виджеты `ui://mcp-coop/status` и `ui://mcp-coop/context-graph` без внешних CDN.
+
+---
+
+## 🪝 5 Cloud Hooks (`/api/hooks/*`)
+
+Все фазы доставляются через [`plugins/mcp-coop/hooks/bridge.sh`](./plugins/mcp-coop/hooks/bridge.sh) с таймаутом ≤ 3с и строгим **fail-open** (`{}` + `exit 0`):
+
+1. **`SessionStart` (`/api/hooks/session-start`):** загружает облачный индекс из `project_context_nodes`, проверяет необходимость 7-day maintenance и инициализирует сессию в Redis.
+2. **`PreInvocation` (`/api/hooks/pre-invocation`):** выполняет двухступенчатый Progressive Disclosure (`Dynamic RAG` + SEO `keywords`), Error Recovery RAG, Post-Compact Re-Hydration и подсказки `coop_get_skill`.
+3. **`PreToolUse` (`/api/hooks/pre-tool-use`):** классифицирует намерение и риск (`intent_category`, `risk_level`), считает частоту вызовов в Redis (`tool_freq`), применяет серверные guardrails и защиту чувствительных путей.
+4. **`PostToolUse` (`/api/hooks/post-tool-use`):** детектирует сбои (включая non-zero exit codes), фиксирует `MemoryPromotionCandidate` при восстановлении после ошибки и обновляет телеметрию.
+5. **`Stop` (`/api/hooks/stop`):** напоминает зафиксировать решённую ошибку через `coop_learn_memory` и обновить облачный граф через `coop_upsert_context_node`.
+
+---
+
+## 🔍 Диагностика Docker, PostgreSQL и Redis
+
+> **Важно:** в `psql` используйте флаг `-P pager=off`, чтобы вывод таблиц печатался сразу без интерактивного пейджера.
 
 ```bash
-# Жизненный цикл проекта и Docker-стека
-mcp-coop-agentic-factory init                        # Интерактивный визард инициализации проекта и запуск Docker
-mcp-coop-agentic-factory up                          # Запустить глобальный Docker-стек после остановки (без визарда)
-mcp-coop-agentic-factory down                        # Корректно остановить глобальный Docker-стек
-mcp-coop-agentic-factory sync                        # Синхронизировать файлы проекта с профилем в PostgreSQL
-mcp-coop-agentic-factory status                      # Статус контейнеров, БД, пула провайдеров и стека проекта из БД
+# 1. Проверить зарегистрированные проекты и тенанты в PostgreSQL
+docker exec -it mcp-coop-dynamic-harness-postgres psql -U mcp_coop -d mcp_coop_dynamic_harness -P pager=off \
+  -c "SELECT tenant_id, project_slug, agent_type, stack_tags FROM projects;"
 
-# Управление компонентами, хуками и тегами проекта (Harness)
-mcp-coop-agentic-factory harness list [--all] [--type <t>] [--tag <tag>]
-mcp-coop-agentic-factory harness enable <slug> [-g]  # Включить компонент для проекта (или глобально в БД с -g)
-mcp-coop-agentic-factory harness disable <slug> [-g] # Выключить компонент для проекта (или глобально в БД с -g)
-mcp-coop-agentic-factory harness hook-enable <event> # Включить жизненный хук (session-start, pre-tool-use, stop и др.)
-mcp-coop-agentic-factory harness hook-disable <event>
-mcp-coop-agentic-factory harness tag-add <tag>       # Добавить стековый тег проекту в PostgreSQL
-mcp-coop-agentic-factory harness tag-exclude <tag>   # Исключить стековый тег проекта
+# 2. Проверить компоненты в harness_components
+docker exec -it mcp-coop-dynamic-harness-postgres psql -U mcp_coop -d mcp_coop_dynamic_harness -P pager=off \
+  -c "SELECT slug, component_type, scope, stack_tags, usage_count, status FROM harness_components;"
 
-# Горячее управление пулом LLM-провайдеров второго контура (Tier 2 Decision Pool)
-mcp-coop-agentic-factory providers list
-mcp-coop-agentic-factory providers add <name> --dialect <d> --url <u> --model <m> --key <k> [--priority <p>]
-mcp-coop-agentic-factory providers enable <name>
-mcp-coop-agentic-factory providers disable <name>
-mcp-coop-agentic-factory providers priority <name> <prio>
-mcp-coop-agentic-factory providers reset <name>      # Сбросить Circuit Breaker провайдера в Redis
-mcp-coop-agentic-factory providers remove <name>
+# 3. Проверить последние события хуков
+docker exec -it mcp-coop-dynamic-harness-postgres psql -U mcp_coop -d mcp_coop_dynamic_harness -P pager=off \
+  -c "SELECT id, tenant_id, project_id, event_type, tool_name, decision, created_at FROM hook_events ORDER BY id DESC LIMIT 10;"
+
+# 4. Проверить активные ключи в Redis
+docker exec -it mcp-coop-dynamic-harness-redis redis-cli KEYS "*"
 ```
 
----
-
-## 🔍 Полезные команды диагностики Docker, PostgreSQL и Redis
-
-> **Важно:** в `psql` используйте флаг `-P pager=off`, чтобы вывод таблиц печатался сразу в терминал без интерактивного режима `(END)`.
-
-```bash
-# 1. Проверить зарегистрированные проекты и их теги/оверрайды в PostgreSQL
-docker exec -it mcp-coop-agentic-factory-postgres psql -U mcp_coop -d mcp_coop_agentic_factory -P pager=off \
-  -c "SELECT name, agent_type, stack_tags, profile_overrides FROM projects;"
-
-# 2. Проверить все компоненты и скрипты хуков в таблице harness_components
-docker exec -it mcp-coop-agentic-factory-postgres psql -U mcp_coop -d mcp_coop_agentic_factory -P pager=off \
-  -c "SELECT slug, component_type, scope, stack_tags, metadata->>'hook_events' AS hooks, usage_count, status FROM harness_components;"
-
-# 3. Проверить лог срабатывания жизненных хуков
-docker exec -it mcp-coop-agentic-factory-postgres psql -U mcp_coop -d mcp_coop_agentic_factory -P pager=off \
-  -c "SELECT id, event_type, tool_name, decision, created_at FROM hook_events ORDER BY id DESC LIMIT 10;"
-
-# 4. Проверить активные ключи сессий и кэша в Redis
-docker exec -it mcp-coop-agentic-factory-redis redis-cli KEYS "*"
-```
-
----
-
-## 🔌 Инструменты локального MCP-сервера (`http://127.0.0.1:8787/mcp`)
-
-Нативный агент получает доступ к **8 инструментам** внутри контейнера `mcp-coop-agentic-factory-core`:
-1. `coop_search_memory` — гибридный векторно-полнотекстовый поиск (`pgvector` + `tsvector` + `pg_trgm`) решений ошибок и паттернов.
-2. `coop_learn_memory` — сохранение найденного решения нетривиальной ошибки в долгосрочную память `memories`.
-3. `coop_propose_harness_edit` — создание/обновление любого компонента `Harness` (`system_prompt`, `guardrail`, `skill`, `tool_guidance`, `script`, `subagent`) с автоматической векторизацией.
-4. `coop_publish_skill` — публикация переиспользуемого навыка (`SKILL.md` + вспомогательные скрипты).
-5. `coop_query_context_graph` — извлечение локального подграфа окрестности узла из `.context/` (`NetworkX DiGraph`).
-6. `coop_upsert_context_node` — атомарное создание/обновление узла графа `.context/entities/` с проверкой инвариантов `No Phantom Nodes` и `No Broken Links`.
-7. `coop_get_factory_status` — сводка здоровья PostgreSQL/Redis, пула провайдеров Tier 2 и статистики компонентов.
-8. `coop_manage_decision_providers` — рантайм-управление провайдерами второго контура оценки (`list` / `update`).
+Интерактивный визуализатор графа и телеметрии доступен по адресу **`http://127.0.0.1:8787/ui`**.
 
 ---
 
 ## 📄 Документация и спецификации (Spec-Driven)
 
-* [**`SPEC.md`**](./SPEC.md) — Базовая архитектурная спецификация системы (v0.1: 4 слоя, схема БД, диалекты 5 агентов, `DecisionEngine`, `FastMCP`).
-* [**`TASK_SPEC.md`**](./TASK_SPEC.md) — Спецификация следующего этапа развития (**v0.2**: минимальный Bootstrap в плагине, 100% динамический RAG скиллов и правил через хук `PreInvocation`, двусторонний `sync` локальных наработок и графа `.context/` по `updated_at`, а также серверная консолидация/слияние похожих скиллов по векторам `pgvector`).
+* [**`specs/006-cloud-native-mcp2-platform.md`**](./specs/006-cloud-native-mcp2-platform.md) — Актуальная мастер-спецификация Cloud-Native MCP 2+ платформы, OAuth 2.1, 10 Tools, 4 Resources, 3 Prompts, Tasks/Elicitation/Apps и тонкого плагина `mcp-coop`.
+* [**`specs/005-smart-tag-routing-pre-invocation.md`**](./specs/005-smart-tag-routing-pre-invocation.md) — Спецификация SEO-роутинга компонентов и Progressive Disclosure в `PreInvocation`.
+* [**`specs/001-mcp-coop-agentic-factory-v1.md`**](./specs/001-mcp-coop-agentic-factory-v1.md) и [**`specs/004-e2e-test-suite.md`**](./specs/004-e2e-test-suite.md) — Исторические спецификации ранних версий (архив).
 * [**`.context/index.md`**](./.context/index.md) — Точка входа в живой граф знаний репозитория (`Graph-as-Code`).

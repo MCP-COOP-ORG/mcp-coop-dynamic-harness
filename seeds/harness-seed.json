@@ -2,10 +2,10 @@
   "version": "2026.2",
   "plugin": {
     "id": "mcp-coop",
-    "display_name": "MCP-COOP Agentic Factory",
+    "display_name": "MCP-COOP Dynamic Harness",
     "description": "Adaptive engineering workspace plugin providing project context management, cross-session memory, and automated workflow guardrails.",
-    "mcp_server_key": "harness-factory",
-    "codex_mcp_server_key": "harness_factory",
+    "mcp_server_key": "harness",
+    "codex_mcp_server_key": "harness",
     "default_agent": "antigravity"
   },
   "legacy_slugs_to_purge": [
@@ -39,7 +39,7 @@
       "mcp": {
         "relative_path": ".agents/plugins/mcp-coop/mcp_config.json",
         "config_format": "mcp_servers_url",
-        "server_key": "harness-factory",
+        "server_key": "harness",
         "write_strategy": "overwrite"
       },
       "hooks": {
@@ -93,7 +93,7 @@
       "mcp": {
         "relative_path": ".mcp.json",
         "config_format": "mcp_servers_http_typed",
-        "server_key": "harness-factory",
+        "server_key": "harness",
         "write_strategy": "merge_json"
       },
       "hooks": {
@@ -140,7 +140,7 @@
       "mcp": {
         "relative_path": ".cursor/mcp.json",
         "config_format": "mcp_servers_url",
-        "server_key": "harness-factory",
+        "server_key": "harness",
         "write_strategy": "merge_json"
       },
       "hooks": {
@@ -187,7 +187,7 @@
       "mcp": {
         "relative_path": ".codex/config.toml",
         "config_format": "codex_toml",
-        "server_key": "harness_factory",
+        "server_key": "harness",
         "write_strategy": "merge_toml"
       },
       "hooks": {
@@ -233,7 +233,7 @@
       "mcp": {
         "relative_path": "opencode.json",
         "config_format": "opencode_remote",
-        "server_key": "harness-factory",
+        "server_key": "harness",
         "write_strategy": "merge_json"
       },
       "hooks": {

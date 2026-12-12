@@ -1,5 +1,5 @@
 # ==============================================================================
-# Слой 2 (Глобальное Docker-ядро): Dockerfile для сервиса mcp-coop-agentic-factory-core
+# Слой 2 (Глобальное Docker-ядро): Dockerfile для сервиса mcp-coop-dynamic-harness-core
 # Собирает легковесный контейнер на базе Python 3.12 Slim с единым ASGI-сервером
 # (FastAPI + FastMCP + Uvicorn) без тяжёлых локальных ML-фреймворков.
 # ==============================================================================
@@ -9,9 +9,9 @@
 # бинарных manylinux-колёс (asyncpg, pydantic-core) без компиляции и проблем с musl.
 FROM python:3.12-slim
 
-# Метаданные образа по стандарту OCI для идентификации компонента фабрики
-LABEL org.opencontainers.image.title="mcp-coop-agentic-factory-core" \
-      org.opencontainers.image.description="Global FastAPI + FastMCP Core for mcp-coop-agentic-factory" \
+# Метаданные образа по стандарту OCI для идентификации компонента платформы
+LABEL org.opencontainers.image.title="mcp-coop-dynamic-harness-core" \
+      org.opencontainers.image.description="Cloud-Native FastAPI + MCP 2+ Core for mcp-coop-dynamic-harness" \
       org.opencontainers.image.vendor="MCP-COOP"
 
 # Настраиваем переменные окружения рантайма Python и пакетного менеджера pip:

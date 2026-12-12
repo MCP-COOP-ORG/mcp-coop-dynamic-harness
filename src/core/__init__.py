@@ -1,4 +1,4 @@
-"""Корневой пакет аналитического ядра (Layer 2: Core Engine) фабрики mcp-coop-agentic-factory.
+"""Корневой пакет аналитического ядра (Layer 2: Core Engine) платформы mcp-coop-dynamic-harness.
 
 Объединяет HTTP-шлюз FastAPI, сервер инструментов FastMCP, гибридный поиск памяти
 и фоновый цикл самообучения Harness внутри единого легковесного Docker-контейнера.

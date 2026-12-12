@@ -898,7 +898,7 @@ class HarnessCompiler:
         else:
             event_set = set(events)
             handler_lines: list[str] = [
-                "// Auto-generated OpenCode lifecycle plugin for MCP-COOP Agentic Factory",
+                "// Auto-generated OpenCode lifecycle plugin for MCP-COOP Dynamic Harness",
                 "export const McpCoopFactoryPlugin = async ({ $ }: { $: any }) => ({",
             ]
             if HookEventType.PRE_TOOL_USE in event_set:

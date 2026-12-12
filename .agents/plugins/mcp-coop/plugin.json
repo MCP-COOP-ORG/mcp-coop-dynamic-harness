@@ -1,6 +1,6 @@
 {
   "name": "mcp-coop",
-  "displayName": "MCP-COOP Agentic Factory",
+  "displayName": "MCP-COOP Dynamic Harness",
   "version": "0.2.0",
   "description": "Cloud-native MCP 2+ workspace memory, semantic skills, context graph, and lifecycle hooks.",
   "disabled": false

@@ -4,7 +4,7 @@ class: Contract
 id: contract-mcp-and-http-api
 name: Контракт локального шлюза FastMCP (/mcp) и управляющего REST API ядра
 status: Active
-stack: [fastapi, fastmcp, python, typescript]
+stack: [fastapi, fastmcp, mcp, oauth, python]
 files:
   - src/core/mcp/tools.py
   - src/core/mcp/server.py
@@ -33,11 +33,12 @@ governed_by:
   - "[[adr-001-clean-host-global-docker]]"
   - "[[adr-002-harness2-evolution-loop]]"
   - "[[adr-003-isolated-antigravity-sdk-tier]]"
+  - "[[adr-004-cloud-native-mcp2-and-thin-plugin]]"
 ---
 
-# Контракт локального шлюза FastMCP (`/mcp`) и управляющего REST API ядра (`contract-mcp-and-http-api`)
+# Контракт облачного шлюза MCP 2+ (`/mcp`) и управляющего REST API ядра (`contract-mcp-and-http-api`)
 
-Формальный интерфейс взаимодействия между нативными ИИ-агентами, хостовым CLI-инжектором [[mod-cli]] ([[mod-cli-core-api]], [[mod-cli-sync]]) и глобальным контейнером ядра [[mod-python-core]] (`src/core/mcp/server.py`, `src/core/mcp/tools.py`, `src/core/main.py`). Объединяет 8 инструментов протокола Model Context Protocol поверх транспорта Streamable HTTP (`http://127.0.0.1:8787/mcp`, JSON-RPC 2.0) и управляющие REST API эндпоинты `FastAPI` на порту `8787`.
+Формальный интерфейс взаимодействия между ИИ-агентами, глобальным тонким плагином [[mod-thin-plugin]] (`plugins/mcp-coop/mcp_config.json`, ключ `"harness"`) и контейнером ядра [[mod-python-core]] (`src/core/mcp/server.py`, `src/core/mcp/tools.py`, `src/core/main.py`). Объединяет нативный сервер `MCPServer` (`2026-07-28`, Stateless Streamable HTTP `/mcp`: 10 Cloud Tools, 4 Resources `coop://`, 3 Prompts, Tasks, Elicitation, MCP Apps `ui://mcp-coop/*`), OAuth 2.1 эндпоинты (`/.well-known/*`, `/oauth/*`) и управляющие REST API эндпоинты `FastAPI` на порту `8787`.
 
 ---
 
@@ -60,11 +61,11 @@ governed_by:
 
 ## 2. Контракт управляющего REST API (`FastAPI` — `http://127.0.0.1:8787`)
 
-Хостовый CLI-инжектор [[mod-cli]] ([[mod-cli-commands]], [[mod-cli-core-api]]: `init`, `up`, `sync`, `status`, `harness`, `providers`) взаимодействует с контейнером ядра [[mod-docker-stack]] через следующие HTTP-эндпоинты (`src/core/main.py`):
+Клиенты и административные инструменты взаимодействуют с контейнером ядра [[mod-docker-stack]] (и [[mod-thin-plugin]]) через следующие HTTP-эндпоинты (`src/core/main.py`, `src/core/api/*`):
 
 ### 2.1. Диагностика и регистрация проектов
 * **`GET /health`**
-  * **Назначение:** Проверка готовности ядра при старте Docker Compose и выполнении команд CLI (`checkCoreHealth` в `src/cli/core-api/http-client.ts`).
+  * **Назначение:** Проверка готовности ядра при старте Docker Compose и внешнем мониторинге.
   * **Ответ (`200 OK`):** `{"status": "ok", "service": str, "version": str, "postgres_connected": bool, "redis_connected": bool, "decisions_api_configured": bool, "embedding_api_configured": bool, "antigravity_sdk_configured": bool, "embedding_client": dict, "antigravity_sdk": dict, "mcp_endpoint": "/mcp"}`.
 * **`POST /api/projects/register`**
   * **Тело запроса (`ProjectRegistrationRequest`):** `{"workspace_path": str, "project_name": str, "agent_type": AgentType, "stack_tags": list[str], "profile_overrides": dict[str, Any] | null}`.
@@ -73,7 +74,7 @@ governed_by:
 
 ### 2.2. Управление глобальным каталогом компонентов `Harness`
 * **`GET /api/harness/components?workspace_path=...&stack_tags=...`**
-  * **Назначение:** Возвращает полный список компонентов `Harness` с вычисленным эффективным состоянием (`ComponentEffectiveState`: `active_auto`, `active_forced`, `inactive_stack_mismatch`, `disabled_by_project`, `disabled_globally`) для TUI-менеджера `mcp-coop-agentic-factory harness`.
+  * **Назначение:** Возвращает полный список компонентов `Harness` с вычисленным эффективным состоянием (`ComponentEffectiveState`: `active_auto`, `active_forced`, `inactive_stack_mismatch`, `disabled_by_project`, `disabled_globally`) для API управления каталогом `Harness`.
   * **Ответ (`200 OK`):** `{"status": "ok", "count": int, "stack_tags": list[str], "profile_overrides": dict, "components": list[dict]}`.
 * **`PATCH /api/harness/components/{slug}`**
   * **Тело запроса (`ComponentPatchRequest`):** `{"status": ComponentStatus | null, "enabled": bool | null}`.
@@ -130,8 +131,8 @@ governed_by:
 - 2026-10-25: Отражена декомпозиция `src/core/main.py` в пакет `src/core/api/*` (`models.py`, `deps.py`, `routes_management.py`, `routes_hooks.py`), а также расширение `coop_search_memory` (`include_compactions`, `workspace_path`) и `coop_get_factory_status` (`database_counts.session_compactions`) для долгосрочной архивации сводок сжатия контекста `/compact`.
 - 2026-10-25: Добавлены контракты эндпоинтов `POST /api/sync/ingest`, `POST /api/sync/context`, `POST /api/harness/consolidate` (`src/core/api/routes_sync.py`) и Write-Through зеркалирование в `coop_upsert_context_node`.
 - 2026-10-25: Специфицированы маршруты визуализатора `GET /ui`, `GET /api/visualizer/graph`, `GET /api/visualizer/search` (`src/core/api/routes_visualizer.py`).
-- 2026-10-26: Обновлены ссылки и пути клиентских адаптеров после декомпозиции CLI в рантайм-агностичные узлы (`mod-cli`, `mod-cli-core-api`, `mod-cli-sync`, `mod-cli-commands`).
+- 2026-10-26: Обновлены ссылки и пути клиентских адаптеров.
 - 2026-10-27: Контракт `CoopMCPGateway` (`src/core/mcp/server.py`) обновлён под стандарт MCP 2025-03-26+ и SDK `mcp>=2.0.0` (`MCPServer`): все 8 схем `TOOL_INPUT_SCHEMAS` снабжены `$schema` (Draft-07), `additionalProperties: false`, детальными `description`, строгими `enum` и явным списком `required`, а шлюз `/mcp` поддерживает `title` в `tools/list`, JSON-RPC 2.0 batch-запросы и методы `resources/list`, `resources/templates/list`, `prompts/list`.
 - 2026-10-27: Добавлен аналитический эндпоинт `GET /api/visualizer/telemetry` (`VisualizerTelemetryResponse`) и запись `_telemetry` в аудит хуков и 8 MCP-инструментов.
-- 2026-12-12: Контракт обновлён под облачный шлюз MCP 2+ (`2026-07-28`, `MCPServer`, 10 Tools включая `coop_query_context_graph` и `coop_run_maintenance`, 4 Resources `coop://...`, 3 Prompts, `Tasks`, `Elicitation`, `MCP Apps` `ui://...`), OAuth 2.1 Discovery/PKCE/DCR маршруты (`/.well-known/oauth-protected-resource`, `/.well-known/oauth-authorization-server`, `/oauth/register`, `/oauth/authorize`, `/oauth/token`), `GET /health` с полями `auth_mode`/`mcp_protocol` и аудит `hook_events` с `tenant_id` (`$7`) и `project_id` (`$8`).
+- 2026-12-12: Контракт обновлён под облачный шлюз MCP 2+ (`2026-07-28`, `MCPServer` `"mcp-coop-dynamic-harness"`, 10 Tools включая `coop_get_skill`, `coop_query_context_graph` и `coop_run_maintenance`, 4 Resources `coop://...`, 3 Prompts, `Tasks`, `Elicitation`, `MCP Apps` `ui://...`), OAuth 2.1 Discovery/PKCE/DCR маршруты (`/.well-known/oauth-protected-resource`, `/.well-known/oauth-authorization-server`, `/oauth/register`, `/oauth/authorize`, `/oauth/token`), `GET /health` с полями `auth_mode`/`mcp_protocol`, аудит `hook_events` с `tenant_id` (`$7`) и `project_id` (`$8`), а также подключение через [[mod-thin-plugin]] (`"harness"`).
 

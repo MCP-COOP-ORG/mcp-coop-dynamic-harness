@@ -201,7 +201,7 @@ def create_app() -> FastAPI:
     application = FastAPI(
         title=settings.app_name,
         version=settings.version,
-        description="MCP-COOP Agentic Factory Core Engine (FastAPI + FastMCP)",
+        description="MCP-COOP Dynamic Harness Core Engine (FastAPI + Native MCP 2+)",
         lifespan=lifespan,
     )
     provider_pool = RuntimeProviderPool()

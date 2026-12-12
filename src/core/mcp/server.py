@@ -57,14 +57,14 @@ from src.core.services.maintenance import DEFAULT_HOOK_RETENTION_DAYS
 
 logger = logging.getLogger("mcp_coop.core.mcp.server")
 
-MCP_SERVER_NAME: str = "mcp-coop-agentic-factory"
-MCP_SERVER_TITLE: str = "MCP-COOP Agentic Factory"
+MCP_SERVER_NAME: str = "mcp-coop-dynamic-harness"
+MCP_SERVER_TITLE: str = "MCP-COOP Dynamic Harness"
 MCP_PROTOCOL_VERSION: str = "2026-07-28"
 LOCALHOST_BIND_HOSTS: tuple[str, ...] = ("127.0.0.1", "localhost", "::1")
 LOCALHOST_ALLOWED_PATTERNS: list[str] = ["127.0.0.1:*", "localhost:*", "[::1]:*"]
 
 MCP_SERVER_INSTRUCTIONS: str = (
-    "MCP-COOP Agentic Factory cloud server instructions:\n"
+    "MCP-COOP Dynamic Harness cloud server instructions:\n"
     "1. When a hook injects `[Available Skill Hint]: <slug>`, call `coop_get_skill(slug)` to load full skill instructions.\n"
     "2. Before debugging or planning, search prior fixes and session summaries via `coop_search_memory` and read `coop://project/{project_id}/context-index`.\n"
     "3. After fixing a non-trivial bug, persist the verified lesson via `coop_learn_memory`; after architectural changes, update the cloud Context Graph via `coop_upsert_context_node`.\n"

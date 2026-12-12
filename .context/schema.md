@@ -1,8 +1,8 @@
 ---
 type: GraphSchema
 version: "2026.2"
-project: mcp-coop-agentic-factory
-updated_at: "2026-10-24"
+project: mcp-coop-dynamic-harness
+updated_at: "2026-12-12"
 ---
 
 # Онтология и Правила Валидации Контекстного Графа (`.context/schema.md`)
@@ -15,7 +15,7 @@ updated_at: "2026-10-24"
 
 Контекстный граф хранится непосредственно в Git-репозитории проекта в директории `.context/` в виде человекочитаемых Markdown-документов с типизированной YAML-шапкой (Frontmatter) и двусторонними связями `[[wiki-links]]`.
 
-При чтении и валидации ядро `mcp-coop-agentic-factory-core` собирает из файлов `.context/entities/**/*.md` ориентированный граф **`networkx.DiGraph`**, где:
+При чтении и валидации ядро `mcp-coop-dynamic-harness-core` собирает из файлов `.context/entities/**/*.md` ориентированный граф **`networkx.DiGraph`**, где:
 * **Вершины (`Nodes`)** — архитектурные сущности проекта (`Module`, `Contract`, `Decision`), индексируемые по уникальному строковому идентификатору `id`.
 * **Рёбра (`Edges`)** — типизированные направленные зависимости между сущностями (`depends_on`, `implements`, `governed_by`, `references`).
 

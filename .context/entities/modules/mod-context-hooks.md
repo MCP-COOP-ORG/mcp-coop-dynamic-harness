@@ -21,7 +21,7 @@ governed_by: []
 Модуль определял прототипные Python-скрипты **Контура 2** (авто-инъекция карты `.context/index.md` на старте сессии) и **Контура 3** (контроль обязательного обновления `.context/` при модификации исходного кода проекта).
 
 ## Текущее расположение и исполнение (внутри Docker Core)
-Все 3 скрипта хранятся как независимые записи `component_type = 'script'` в таблице `harness_components` PostgreSQL (см. [`src/core/harness/seed.py`](../../../src/core/harness/seed.py)) и динамически запускаются внутри контейнера `mcp-coop-agentic-factory-core` через `HookScriptDispatcher`:
+Все 3 скрипта хранятся как независимые записи `component_type = 'script'` в таблице `harness_components` PostgreSQL (см. [`src/core/harness/seed.py`](../../../src/core/harness/seed.py)) и динамически запускаются внутри контейнера `mcp-coop-dynamic-harness-core` через `HookScriptDispatcher`:
 1. **`inject-context-map`** (`hook_events: ["session-start"]`, `execution_mode: "always"`): получает содержимое `.context/index.md` и возвращает `system_message` с актуальной картой графа.
 2. **`track-file-changes`** (`hook_events: ["post-tool-use"]`, `execution_mode: "always"`): отслеживает вызовы инструментов модификации файлов (`write_file`, `edit_file` и др.) и обновляет флаги `code_modified`, `context_updated`, `modified_files` в Redis (`session:{conversation_id}:meta`).
 3. **`enforce-context-sync`** (`hook_events: ["stop"]`, `execution_mode: "always"`): проверяет флаги сессии в Redis на событии `stop` и возвращает `action: "continue"`, если код проекта менялся без синхронизации `.context/`.

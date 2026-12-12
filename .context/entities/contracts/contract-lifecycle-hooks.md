@@ -4,7 +4,7 @@ class: Contract
 id: contract-lifecycle-hooks
 name: Контракт перехвата жизненных хуков ИИ-агентов и тройного контура принуждения .context/
 status: Active
-stack: [fastapi, python, bun, typescript]
+stack: [fastapi, python, shell]
 files:
   - src/core/main.py
   - src/core/api/deps.py
@@ -21,17 +21,18 @@ depends_on:
 implements: []
 governed_by:
   - "[[adr-002-harness2-evolution-loop]]"
+  - "[[adr-004-cloud-native-mcp2-and-thin-plugin]]"
 ---
 
 # Контракт перехвата жизненных хуков ИИ-агентов и тройного контура принуждения `.context/` (`contract-lifecycle-hooks`)
 
-Формальный межслойный протокол взаимодействия между хостовым CLI-мостом [[mod-cli]] / [[mod-cli-hooks]] (`src/cli/hooks/hook-executor.ts`, `src/cli/hooks/dialect-translator.ts`, `src/cli/hooks/stdin-reader.ts`) и шлюзом контекста [[mod-python-core]] (`src/core/main.py`, `src/core/decision/hook_dialects.py`, `src/core/harness/script_runner.py`). Определяет унифицированную нормализацию входных событий, семантическую диспетчеризацию скриптов `HookScriptDispatcher`, трансляцию ответов в 3 протокольных диалекта ИИ-агентов и трёхуровневую защиту целостности графа `.context/`.
+Формальный межслойный протокол взаимодействия между глобальным тонким плагином [[mod-thin-plugin]] (`plugins/mcp-coop/hooks.json`, `plugins/mcp-coop/hooks/bridge.sh`) и облачным шлюзом [[mod-python-core]] (`src/core/api/routes_hooks.py`, `src/core/decision/hook_dialects.py`, `src/core/harness/script_runner.py`). Определяет унифицированную нормализацию входных событий, семантическую диспетчеризацию скриптов `HookScriptDispatcher`, классификацию/guardrails `PreToolUse`, трансляцию ответов в 3 протокольных диалекта ИИ-агентов и облачный контроль целостности графа `.context/` без чтения локальной ФС.
 
 ---
 
 ## 1. Входные и выходные контракты 5 событий жизненного цикла
 
-Хостовый раннер `mcp-coop-agentic-factory hook <event>` читает JSON-контекст из `stdin`, обогащает его локальными метаданными (при `session-start` прикладывает содержимое `.context/index.md` в поле `context_index_md`) и отправляет `POST` в `http://127.0.0.1:8787/api/hooks/<event>` с жёстким таймаутом и **Fail-Open** фолбэком (`{}` или `{"decision": "allow"}`), если контейнер принудительно остановлен. Внутри ядра любой входной JSON приводится функцией `normalize_hook_payload()` к неизменяемой модели `CanonicalHookInput`.
+Тонкий мост `./hooks/bridge.sh <phase>` (из [[mod-thin-plugin]]) читает JSON-контекст из `stdin` и отправляет `POST` в `$MCP_COOP_URL/api/hooks/<phase>` с заголовком `X-MCP-Coop-Client: thin-plugin`, опциональным `X-MCP-Coop-Project` / `Authorization: Bearer` и жёстким таймаутом (`--connect-timeout 1 --max-time 3`) с **Fail-Open** фолбэком (`{}` + `exit 0`). Внутри ядра любой входной JSON приводится функцией `normalize_hook_payload()` к неизменяемой модели `CanonicalHookInput` с изоляцией по `(tenant_id, project_id)`.
 
 | Событие (`HookEventType`) | HTTP-эндпоинт ядра | Ключевые входные поля (`CanonicalHookInput`) | Действия ядра (`DecisionEngine` + `HookScriptDispatcher`) | Выходной контракт (семантика) |
 | :--- | :--- | :--- | :--- | :--- |
@@ -97,5 +98,5 @@ governed_by:
 - 2026-10-25: Зафиксирован контракт жизненных хуков `contract-lifecycle-hooks` (5 событий, таблица трансляции 3 диалектов с учётом ограничения `ANTIGRAVITY_PROTOJSON` в `PreToolUse`, 3 сценария `PreInvocation`, двухступенчатая воронка `HookScriptDispatcher` и тройной контур принуждения `.context/`).
 - 2026-10-25: Обновлён Сценарий А и Сценарий Б `PreInvocation` для долгосрочной архивации сводок сжатия контекста `/compact` (`src/core/decision/transcript.py`, `src/core/api/routes_hooks.py`: окно хвоста 64 КБ, дедупликация чекпоинтов `/compact` через `last_compact_hash` в Redis, архивация `<summary>` в `session_compactions` и инъекция прошлых сводок при `/plan`).
 - 2026-10-25: Добавлен Сценарий Г в `PreInvocation` (`src/core/harness/dynamic_rag.py`): двухступенчатый Progressive Disclosure семантических правил (`relevance >= 0.25`) и скиллов (`relevance >= 0.45` для полного blueprint, `0.22 <= relevance < 0.45` для индекс-намёка).
-- 2026-10-26: Синхронизированы ссылки и пути после модульной декомпозиции CLI в рантайм-агностичные узлы `mod-cli` и `mod-cli-hooks` (`src/cli/hooks/stdin-reader.ts`, `src/cli/hooks/dialect-translator.ts`, `src/cli/hooks/hook-executor.ts`).
+- 2026-10-26: Синхронизированы ссылки и пути адаптеров хуков.
 - 2026-12-12: Переведены все 5 фаз хуков на облачную модель `(tenant_id, project_id)` без чтения локальной ФС на сервере (`routes_hooks.py`, `deps.py`); добавлены доставка через тонкий плагин `plugins/mcp-coop/hooks/bridge.sh` (`X-MCP-Coop-Client: thin-plugin` без `_syncFiles`), классификация `classify_tool_invocation` + счётчик `record_tool_frequency` + серверные guardrails `evaluate_cloud_guardrails` в `PreToolUse`, облачная ре-гидратация из `project_context_nodes` и точечные подсказки инструментов `coop_get_skill` / `coop_learn_memory` / `coop_upsert_context_node`.

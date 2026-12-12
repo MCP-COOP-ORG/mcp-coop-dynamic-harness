@@ -499,7 +499,7 @@ async def test_mcp2_stateless_restart_survival() -> None:
         )
         assert status_resp.status_code == 200
         status_payload = _extract_tool_json(status_resp.json())
-        assert status_payload["service"] == "mcp-coop-agentic-factory-core"
+        assert status_payload["service"] == "mcp-coop-dynamic-harness-core"
 
 
 @pytest.mark.asyncio

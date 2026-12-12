@@ -1,24 +1,24 @@
 # ==============================================================================
 # Слой 2 (Глобальное Docker-ядро): Оркестрация контейнеров (docker-compose.yml)
 # Разворачивает изолированный стек из 3 сервисов:
-# 1. mcp-coop-agentic-factory-core     — ASGI-сервер (FastAPI + FastMCP + DecisionEngine + Harness)
-# 2. mcp-coop-agentic-factory-postgres — PostgreSQL 18 + pgvector + pg_trgm (память и компоненты)
-# 3. mcp-coop-agentic-factory-redis    — Redis 7 Alpine (оперативный кэш сессий и анти-зацикливание)
+# 1. mcp-coop-dynamic-harness-core     — ASGI-сервер (FastAPI + FastMCP + DecisionEngine + Harness)
+# 2. mcp-coop-dynamic-harness-postgres — PostgreSQL 18 + pgvector + pg_trgm (память и компоненты)
+# 3. mcp-coop-dynamic-harness-redis    — Redis 7 Alpine (оперативный кэш сессий и анти-зацикливание)
 # ==============================================================================
 
-name: mcp-coop-agentic-factory
+name: mcp-coop-dynamic-harness
 
 services:
   # ----------------------------------------------------------------------------
   # 1. Центральное аналитическое ядро и MCP-сервер (Python 3.12 Slim)
   # ----------------------------------------------------------------------------
-  mcp-coop-agentic-factory-core:
+  mcp-coop-dynamic-harness-core:
     build:
       # Контекстом сборки выступает корень репозитория, чтобы иметь доступ к pyproject.toml и src/core
       context: ..
       dockerfile: docker/Dockerfile
-    image: mcp-coop-agentic-factory-core:latest
-    container_name: mcp-coop-agentic-factory-core
+    image: mcp-coop-dynamic-harness-core:latest
+    container_name: mcp-coop-dynamic-harness-core
     init: true
     restart: unless-stopped
     ports:
@@ -27,9 +27,9 @@ services:
       - "127.0.0.1:${PORT:-8787}:8787"
     environment:
       # Строки подключения к PostgreSQL и Redis внутри изолированной bridge-сети Docker
-      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://mcp_coop:mcp_coop_secret@mcp-coop-agentic-factory-postgres:5432/mcp_coop_agentic_factory}
-      POSTGRES_DSN: ${POSTGRES_DSN:-postgresql://mcp_coop:mcp_coop_secret@mcp-coop-agentic-factory-postgres:5432/mcp_coop_agentic_factory}
-      REDIS_URL: ${REDIS_URL:-redis://mcp-coop-agentic-factory-redis:6379/0}
+      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://mcp_coop:mcp_coop_secret@mcp-coop-dynamic-harness-postgres:5432/mcp_coop_dynamic_harness}
+      POSTGRES_DSN: ${POSTGRES_DSN:-postgresql://mcp_coop:mcp_coop_secret@mcp-coop-dynamic-harness-postgres:5432/mcp_coop_dynamic_harness}
+      REDIS_URL: ${REDIS_URL:-redis://mcp-coop-dynamic-harness-redis:6379/0}
       # Настройки HTTP-сервера ядра
       HOST: "0.0.0.0"
       PORT: "8787"
@@ -59,9 +59,9 @@ services:
     depends_on:
       # Гарантируем запуск Python-ядра только после полной готовности БД и кэша принимать соединения,
       # исключая ошибки ConnectionRefusedError при накатке миграций и инициализации пула на старте
-      mcp-coop-agentic-factory-postgres:
+      mcp-coop-dynamic-harness-postgres:
         condition: service_healthy
-      mcp-coop-agentic-factory-redis:
+      mcp-coop-dynamic-harness-redis:
         condition: service_healthy
     healthcheck:
       # Проверяем доступность эндпоинта /health встроенным клиентом urllib.request
@@ -72,43 +72,43 @@ services:
       start_period: 15s
       start_interval: 2s
     networks:
-      - mcp-coop-agentic-factory-net
+      - mcp-coop-dynamic-harness-net
 
   # ----------------------------------------------------------------------------
   # 2. Персистентное хранилище знаний, компонентов Harness и векторов (PostgreSQL 18 + pgvector)
   # ----------------------------------------------------------------------------
-  mcp-coop-agentic-factory-postgres:
+  mcp-coop-dynamic-harness-postgres:
     image: pgvector/pgvector:pg18
-    container_name: mcp-coop-agentic-factory-postgres
+    container_name: mcp-coop-dynamic-harness-postgres
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-mcp_coop}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-mcp_coop_secret}
-      POSTGRES_DB: ${POSTGRES_DB:-mcp_coop_agentic_factory}
+      POSTGRES_DB: ${POSTGRES_DB:-mcp_coop_dynamic_harness}
     ports:
       # Привязка к 127.0.0.1 и сдвинутому по умолчанию хост-порту 54329 защищает от конфликтов
-      # с локальными БД других проектов на хосте, сохраняя стандартный внутренний порт 5432 в сети mcp-coop-agentic-factory-net
+      # с локальными БД других проектов на хосте, сохраняя стандартный внутренний порт 5432 в сети mcp-coop-dynamic-harness-net
       - "127.0.0.1:${POSTGRES_PORT:-54329}:5432"
     volumes:
       # В официальном образе PostgreSQL 18+ структура каталога данных изменилась (/var/lib/postgresql/18/docker),
       # поэтому именной том монтируется в родительскую директорию /var/lib/postgresql
-      - mcp_coop_agentic_factory_pgdata:/var/lib/postgresql
+      - mcp_coop_dynamic_harness_pgdata:/var/lib/postgresql
     healthcheck:
       # Нативная утилита pg_isready проверяет, что сервер PostgreSQL завершил инициализацию WAL и принимает запросы
-      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-mcp_coop} -d $${POSTGRES_DB:-mcp_coop_agentic_factory}"]
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-mcp_coop} -d $${POSTGRES_DB:-mcp_coop_dynamic_harness}"]
       interval: 5s
       timeout: 5s
       retries: 5
       start_period: 10s
     networks:
-      - mcp-coop-agentic-factory-net
+      - mcp-coop-dynamic-harness-net
 
   # ----------------------------------------------------------------------------
   # 3. Оперативная память активных сессий и счётчиков ошибок (Redis 7 Alpine)
   # ----------------------------------------------------------------------------
-  mcp-coop-agentic-factory-redis:
+  mcp-coop-dynamic-harness-redis:
     image: redis:7-alpine
-    container_name: mcp-coop-agentic-factory-redis
+    container_name: mcp-coop-dynamic-harness-redis
     restart: unless-stopped
     # Включаем AOF-персистентность (appendonly), чтобы контекст активных сессий и счётчики сбоев
     # сохранялись даже при перезапуске контейнера или Docker Desktop
@@ -118,7 +118,7 @@ services:
       # со стандартным портом 6379 локальных инстансов Redis на хост-машине разработчика
       - "127.0.0.1:${REDIS_PORT:-63799}:6379"
     volumes:
-      - mcp_coop_agentic_factory_redisdata:/data
+      - mcp_coop_dynamic_harness_redisdata:/data
     healthcheck:
       # Проверяем мгновенный отклик движка Redis командой PING -> PONG
       test: ["CMD", "redis-cli", "ping"]
@@ -127,17 +127,17 @@ services:
       retries: 5
       start_period: 5s
     networks:
-      - mcp-coop-agentic-factory-net
+      - mcp-coop-dynamic-harness-net
 
 # Именованные тома под управлением Docker для сохранности данных между перезапусками
 volumes:
-  mcp_coop_agentic_factory_pgdata:
-    name: mcp_coop_agentic_factory_pgdata
-  mcp_coop_agentic_factory_redisdata:
-    name: mcp_coop_agentic_factory_redisdata
+  mcp_coop_dynamic_harness_pgdata:
+    name: mcp_coop_dynamic_harness_pgdata
+  mcp_coop_dynamic_harness_redisdata:
+    name: mcp_coop_dynamic_harness_redisdata
 
 # Выделенная внутренняя сеть для изоляции трафика между Python-ядром, PostgreSQL и Redis
 networks:
-  mcp-coop-agentic-factory-net:
-    name: mcp-coop-agentic-factory-net
+  mcp-coop-dynamic-harness-net:
+    name: mcp-coop-dynamic-harness-net
     driver: bridge

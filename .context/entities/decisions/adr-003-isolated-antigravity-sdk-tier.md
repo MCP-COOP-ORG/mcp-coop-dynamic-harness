@@ -20,7 +20,7 @@ governed_by: []
 # ADR-003: Модульная изоляция `google-antigravity` SDK во втором контуре микро-агентов и песочнице `/tmp` (`adr-003-isolated-antigravity-sdk-tier`)
 
 > **Статус:** Active  
-> **Связанные узлы:** `[[adr-001-clean-host-global-docker]]`, `[[adr-002-harness2-evolution-loop]]`, `[[mod-python-core]]`, `[[mod-docker-stack]]`, `[[mod-cli]]`, `[[contract-mcp-and-http-api]]`
+> **Связанные узлы:** `[[adr-001-clean-host-global-docker]]`, `[[adr-002-harness2-evolution-loop]]`, `[[mod-python-core]]`, `[[mod-docker-stack]]`, `[[mod-thin-plugin]]`, `[[contract-mcp-and-http-api]]`
 
 ---
 
@@ -62,7 +62,7 @@ governed_by: []
 3. **Защита от Prompt Injection через одноразовый XML-конверт:**
    * Любой анализируемый контент (дифф кода, текст кандидата в правила, описание задачи) оборачивается в тег `<untrusted_data_{nonce}>...</untrusted_data_{nonce}>` со случайным криптографическим `secrets.token_hex(8)` и явной системной инструкцией игнорировать любые команды внутри этого блока.
 4. **Защита от процессов-зомби в Docker (`init: true`):**
-   * В `docker/docker-compose.yml` (`[[mod-docker-stack]]`) для контейнера `mcp-coop-agentic-factory-core` включён параметр `init: true` (`tini`), гарантирующий корректный сбор (`reaping`) дочерних процессов CLI при таймаутах.
+   * В `docker/docker-compose.yml` (`[[mod-docker-stack]]`) для контейнера `mcp-coop-dynamic-harness-core` включён параметр `init: true` (`tini`), гарантирующий корректный сбор (`reaping`) дочерних процессов CLI при таймаутах.
 
 ---
 

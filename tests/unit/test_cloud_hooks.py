@@ -21,7 +21,14 @@ import pytest
 from src.core.auth import AuthContext, JWTService
 from src.core.config import DEFAULT_TENANT_ID, CoreSettings
 from src.core.db.redis_client import SessionLastError
-from src.core.enums import AuthMode, ComponentStatus, ComponentType, RedisFlag, SessionMetaField
+from src.core.enums import (
+    AuthMode,
+    ComponentStatus,
+    ComponentType,
+    MCPToolName,
+    RedisFlag,
+    SessionMetaField,
+)
 from src.core.harness.seed import DEFAULT_HARNESS_SEEDS
 from src.core.main import create_app
 
@@ -690,6 +697,15 @@ def test_thin_plugin_structure_and_sync_invariants() -> None:
 
     assert not (AGENTS_PLUGINS_DIR / "rules").exists()
     assert not (AGENTS_PLUGINS_DIR / "skills" / "coop-orchestrator").exists()
+
+    plugin_manifest = json.loads((PLUGINS_DIR / "plugin.json").read_text(encoding="utf-8"))
+    assert plugin_manifest["name"] == "mcp-coop"
+    assert plugin_manifest["displayName"] == "MCP-COOP Dynamic Harness"
+
+    mcp_cfg = json.loads((PLUGINS_DIR / "mcp_config.json").read_text(encoding="utf-8"))
+    assert "harness" in mcp_cfg["mcpServers"]
+    assert "harness-factory" not in mcp_cfg["mcpServers"]
+    assert max(len(f"mcp_mcp-coop_harness_{tool.value}") for tool in MCPToolName) <= 60
 
     hooks_raw = (PLUGINS_DIR / "hooks.json").read_text(encoding="utf-8")
     assert "run-hook.sh" not in hooks_raw

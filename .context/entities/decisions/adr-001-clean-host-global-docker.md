@@ -2,25 +2,23 @@
 type: Entity
 class: Decision
 id: adr-001-clean-host-global-docker
-name: "ADR-001: Чистая хост-машина (Dual-Runtime CLI) и изолированное глобальное Docker-ядро без локальных ML-весов"
+name: "ADR-001: Чистая хост-машина и изолированное глобальное Docker-ядро без локальных ML-весов"
 status: Active
-stack: [docker, bun, nodejs, python, fastapi, postgresql, redis]
+stack: [docker, python, fastapi, postgresql, redis]
 files:
   - docker/docker-compose.yml
   - docker/Dockerfile
-  - src/cli/docker/assets.ts
-  - src/cli/docker/compose-runner.ts
-  - src/cli/docker/stack-status.ts
   - pyproject.toml
+  - plugins/mcp-coop/hooks/bridge.sh
 depends_on: []
 implements: []
 governed_by: []
 ---
 
-# ADR-001: Чистая хост-машина (Dual-Runtime CLI) и изолированное глобальное Docker-ядро без локальных ML-весов (`adr-001-clean-host-global-docker`)
+# ADR-001: Чистая хост-машина и изолированное глобальное Docker-ядро без локальных ML-весов (`adr-001-clean-host-global-docker`)
 
 > **Статус:** Active  
-> **Связанные узлы:** `[[mod-cli]]`, `[[mod-cli-docker]]`, `[[mod-cli-hooks]]`, `[[mod-docker-stack]]`, `[[mod-python-core]]`, `[[contract-storage-schema]]`, `[[contract-mcp-and-http-api]]`
+> **Связанные узлы:** `[[mod-thin-plugin]]`, `[[mod-docker-stack]]`, `[[mod-python-core]]`, `[[contract-storage-schema]]`, `[[contract-mcp-and-http-api]]`, `[[adr-004-cloud-native-mcp2-and-thin-plugin]]`
 
 ---
 
@@ -35,19 +33,18 @@ governed_by: []
 
 ## 2. Принятое архитектурное решение
 
-Мы разделяем архитектуру `mcp-coop-agentic-factory` на два строго изолированных контура:
+Мы разделяем архитектуру `mcp-coop-dynamic-harness` на два строго изолированных контура:
 
-### 2.1. Слой 1 — Абсолютно чистая хост-машина (`Dual-Runtime CLI`)
-На хост-машине разработчика исполняется исключительно легковесный кросс-рантаймовый CLI-инжектор и прокси жизненных хуков (`[[mod-cli]]`), работающий как через `bunx`, так и через стандартный `npx` (`Node.js` + `@clack/prompts` + встроенные модули `node:fs`, `node:util`, `node:child_process`).
-* Хостовый пакет не содержит нативных C/C++ аддонов, локальных СУБД или ML-библиотек.
-* В рабочем репозитории материализуются только текстовые декларативные адаптеры (`.agents/plugins/...`, `AGENTS.md`, `SKILL.md`, `hooks.json`, `mcp_config.json`) и граф знаний `.context/`.
-* В случае недоступности Docker-ядра прокси-хук (`[[mod-cli-hooks]]`, `src/cli/hooks/hook-executor.ts`) отрабатывает по стратегии **Fail-Open**, не блокируя штатную работу IDE.
+### 2.1. Слой 1 — Абсолютно чистая хост-машина (Глобальный тонкий плагин)
+На хост-машине разработчика подключается исключительно ультра-тонкий глобальный плагин (`[[mod-thin-plugin]]`, `plugins/mcp-coop/`), который впоследствии эволюционировал от архивного локального CLI к единому MCP 2+ коннектору (`[[adr-004-cloud-native-mcp2-and-thin-plugin]]`):
+* Хостовый слой не содержит нативных C/C++ аддонов, локальных СУБД или ML-библиотек и не засоряет целевые репозитории.
+* В случае недоступности Docker-ядра мост хуков `plugins/mcp-coop/hooks/bridge.sh` отрабатывает по стратегии **Fail-Open** (`{}` + `exit 0` за ≤3с), не блокируя штатную работу IDE.
 
-### 2.2. Слой 2 — Единое глобальное Docker-ядро (`~/.mcp-coop-agentic-factory/`)
-Все состояние, оркестрация памяти и вычислительная логика вынесены в единый глобальный Docker Compose стек (`[[mod-docker-stack]]`), автоматически разворачиваемый подмодулем `[[mod-cli-docker]]` (`src/cli/docker/assets.ts`, `src/cli/docker/compose-runner.ts`) в домашней директории `~/.mcp-coop-agentic-factory/`:
-* **`mcp-coop-agentic-factory-core` (`python:3.12-slim`)**: единый асинхронный ASGI-сервер (`FastAPI` + `FastMCP` + `uvicorn`, узел `[[mod-python-core]]` и контракт `[[contract-mcp-and-http-api]]`), работающий от непривилегированного пользователя `appuser` (UID `10001`). Потребление оперативной памяти в рантайме составляет **~50–70 МБ RAM**.
-* **`mcp-coop-agentic-factory-postgres` (`pgvector/pgvector:pg18`)**: единое персистентное хранилище всех подключённых проектов, компонентов харнеса, векторных индексов `HNSW` (`vector(768)`) и полнотекстового поиска (`tsvector` + `pg_trgm`) согласно `[[contract-storage-schema]]`.
-* **`mcp-coop-agentic-factory-redis` (`redis:7-alpine`)**: оперативная память активных сессий, детекторов зацикливания команд и `LangCache Lite` с персистентностью `AOF`.
+### 2.2. Слой 2 — Единое изолированное Docker-ядро (`docker/docker-compose.yml`)
+Всё состояние, оркестрация памяти и вычислительная логика вынесены в единый Docker Compose стек (`[[mod-docker-stack]]`):
+* **`mcp-coop-dynamic-harness-core` (`python:3.12-slim`)**: единый асинхронный ASGI-сервер (`FastAPI` + `MCPServer` + `uvicorn`, узел `[[mod-python-core]]` и контракт `[[contract-mcp-and-http-api]]`), работающий от непривилегированного пользователя `appuser` (UID `10001`). Потребление оперативной памяти в рантайме составляет **~50–70 МБ RAM**.
+* **`mcp-coop-dynamic-harness-postgres` (`pgvector/pgvector:pg18`)**: единое персистентное хранилище всех подключённых проектов (`mcp_coop_dynamic_harness`), компонентов харнеса, векторных индексов `HNSW` (`vector(768)`) и полнотекстового поиска (`tsvector` + `pg_trgm`) согласно `[[contract-storage-schema]]`.
+* **`mcp-coop-dynamic-harness-redis` (`redis:7-alpine`)**: оперативная память активных сессий, детекторов зацикливания команд и `LangCache Lite` с персистентностью `AOF`.
 * Все сетевые порты жёстко привязаны к локальному интерфейсу `127.0.0.1` со сдвинутыми хост-портами БД и кэша (`8787`, `54329:5432`, `63799:6379`), что исключает внешний сетевой доступ и коллизии с локальными сервисами разработчика.
 
 ### 2.3. Отказ от локальных ML-весов в пользу тонких HTTP-клиентов с 100% автономным фолбэком
@@ -62,12 +59,13 @@ governed_by: []
 1. **Локальный SQLite / DuckDB внутри каждого репозитория:**
    * *Причина отказа:* препятствует мгновенному обмену опытом (`memories`) и скомпилированными правилами между разными проектами разработчика, а также создаёт проблемы конкурентной блокировки файлов при параллельной работе нескольких агентов.
 2. **Встраивание легковесных ONNX / CPU-моделей эмбеддингов внутрь контейнера `core`:**
-   * *Причина отказа:* увеличивает размер образа с ~150 МБ до >1 ГБ, замедляет первый старт `mcp-coop-agentic-factory init` и создаёт пиковые нагрузки на CPU ноутбука при пакетной индексации, тогда как комбинация внешнего HTTP API (`EmbeddingGemma 2`) + нативный `PostgreSQL FTS/pg_trgm` обеспечивает лучшую точность при нулевом оверхеде по памяти.
+   * *Причина отказа:* увеличивает размер образа с ~150 МБ до >1 ГБ, замедляет старт контейнера и создаёт пиковые нагрузки на CPU ноутбука при пакетной индексации, тогда как комбинация внешнего HTTP API (`EmbeddingGemma 2`) + нативный `PostgreSQL FTS/pg_trgm` обеспечивает лучшую точность при нулевом оверхеде по памяти.
 3. **Компромисс принятого решения:**
-   * Требуется установленный Docker Engine на хост-машине для работы полного цикла аналитики и кросс-проектной памяти. Этот компромисс компенсируется механизмом **Fail-Open** в `[[mod-cli]]` (`[[mod-cli-hooks]]`) и автономными оффлайн-сидами (`DEFAULT_HARNESS_SEEDS`).
+   * Требуется установленный Docker Engine на хост-машине (или удалённый сервер) для работы полного цикла аналитики и кросс-проектной памяти. Этот компромисс компенсируется механизмом **Fail-Open** в `[[mod-thin-plugin]]` (`hooks/bridge.sh`) и автономными оффлайн-сидами (`DEFAULT_HARNESS_SEEDS`).
 
 ---
 
 ## Логи контекста (AI Traces)
-- 2026-10-25: Зафиксировано архитектурное решение `adr-001-clean-host-global-docker`, формализующее разделение системы на чистый Dual-Runtime CLI на хосте (`mod-cli`) и легковесный глобальный Docker-стек (`mod-docker-stack`, `mod-python-core`) без локальных ML-фреймворков.
-- 2026-10-26: Обновлены ссылки и пути файлов после декомпозиции CLI в рантайм-агностичные узлы (`mod-cli`, `mod-cli-docker`, `mod-cli-hooks`).
+- 2026-10-25: Зафиксировано архитектурное решение `adr-001-clean-host-global-docker`, формализующее разделение системы на чистый хостовый контур и легковесный глобальный Docker-стек (`mod-docker-stack`, `mod-python-core`) без локальных ML-фреймворков.
+- 2026-10-26: Обновлены ссылки и пути файлов после декомпозиции хостового контура.
+- 2026-12-12: Узел обновлён в рамках перехода к `mcp-coop-dynamic-harness` (`[[adr-004-cloud-native-mcp2-and-thin-plugin]]`): ссылки переключены с архивного CLI на `[[mod-thin-plugin]]`, а имена сервисов Docker приведены к `mcp-coop-dynamic-harness-*`.
