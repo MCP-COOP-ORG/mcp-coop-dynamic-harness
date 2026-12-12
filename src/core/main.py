@@ -42,9 +42,11 @@ from src.core.api import (
     _resolve_project_stack_tags,
     hooks_router,
     management_router,
+    oauth_router,
     sync_router,
     visualizer_router,
 )
+from src.core.auth import AuthMiddleware
 from src.core.config import CoreSettings, get_settings
 from src.core.db import CompactionArchiveStore, PostgresDatabase, RedisSessionStore
 from src.core.decision import DecisionEngine, RuntimeProviderPool
@@ -225,6 +227,8 @@ def create_app() -> FastAPI:
     application.include_router(sync_router)
     application.include_router(hooks_router)
     application.include_router(visualizer_router)
+    application.include_router(oauth_router)
+    application.add_middleware(AuthMiddleware)
     mcp_gateway.mount(application)
     return application
 
@@ -260,5 +264,6 @@ __all__ = [
     "app",
     "create_app",
     "lifespan",
+    "oauth_router",
     "visualizer_router",
 ]

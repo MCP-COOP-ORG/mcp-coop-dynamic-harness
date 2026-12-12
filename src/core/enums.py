@@ -362,12 +362,37 @@ class VisualizerLayoutMode(StrEnum):
     CONCENTRIC = "concentric"
 
 
+class AuthMode(StrEnum):
+    """Режим аутентификации HTTP/MCP-шлюза (строгий облачный OAuth 2.1 или локальный dev)."""
+
+    OAUTH = "oauth"
+    DEV = "dev"
+
+
+class OAuthTokenType(StrEnum):
+    """Типы одноразовых/ротируемых OAuth-токенов, хранимых в PostgreSQL в виде SHA-256 хэшей."""
+
+    AUTH_CODE = "auth_code"
+    REFRESH = "refresh"
+
+
+class MCPTaskStatus(StrEnum):
+    """Жизненный цикл асинхронных MCP-задач (таблица `mcp_tasks` для длительных операций)."""
+
+    PENDING = "pending"
+    RUNNING = "running"
+    COMPLETED = "completed"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+
+
 __all__ = [
     "DECISION_PROVIDER_DIALECTS",
     "EMBEDDING_PROVIDER_DIALECTS",
     "AgentType",
     "AntigravityAgentRole",
     "AntigravityAuthMode",
+    "AuthMode",
     "ComponentEffectiveState",
     "ComponentStatus",
     "ComponentType",
@@ -386,8 +411,10 @@ __all__ = [
     "GuardrailAction",
     "HookDialect",
     "HookEventType",
+    "MCPTaskStatus",
     "MCPToolName",
     "McpConfigFormat",
+    "OAuthTokenType",
     "ProviderHealthStatus",
     "RedisFlag",
     "RedisKeySegment",

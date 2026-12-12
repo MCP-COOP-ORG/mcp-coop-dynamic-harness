@@ -6,13 +6,14 @@
 
 from __future__ import annotations
 
+import re
 from functools import lru_cache
 
 from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from src.core import __version__
-from src.core.enums import AgentType, AntigravityAuthMode, EmbeddingDialect
+from src.core.enums import AgentType, AntigravityAuthMode, AuthMode, EmbeddingDialect
 
 # Параметры времени жизни (TTL) для оперативной памяти сессий (24 часа),
 # кэша решений/правил LangCache (1 час) и порога детектора зацикливания команд.
@@ -37,6 +38,21 @@ DEFAULT_ANTIGRAVITY_MAX_CONCURRENCY: int = 2
 DEFAULT_LOG_FORMAT: str = "pretty"
 DEFAULT_LOG_LEVEL: str = "INFO"
 
+# Базовые параметры аутентификации и OAuth 2.1 (Phase 0 / Track A)
+DEFAULT_AUTH_MODE: AuthMode = AuthMode.DEV
+DEFAULT_TENANT_ID: str = "default"
+DEFAULT_DEV_USER_ID: str = "local-dev"
+DEFAULT_DEV_CLIENT_ID: str = "dev-local"
+DEFAULT_JWT_SECRET: str = "mcp-coop-local-dev-insecure-jwt-secret-change-in-prod-32b"
+MIN_PROD_JWT_SECRET_LENGTH: int = 32
+DEFAULT_JWT_ALGORITHM: str = "HS256"
+DEFAULT_ACCESS_TOKEN_TTL_SECONDS: int = 3_600
+DEFAULT_REFRESH_TOKEN_TTL_SECONDS: int = 2_592_000
+DEFAULT_AUTH_CODE_TTL_SECONDS: int = 300
+DEFAULT_OAUTH_SCOPES: tuple[str, ...] = ("mcp:read", "mcp:write", "mcp:admin")
+DEFAULT_OAUTH_SCOPES_STR: str = "mcp:read mcp:write mcp:admin"
+X_TENANT_ID_HEADER: str = "X-Tenant-ID"
+
 
 class CoreSettings(BaseSettings):
     """Централизованная конфигурация ядра фабрики, синхронизированная с docker-compose.yml.
@@ -52,6 +68,7 @@ class CoreSettings(BaseSettings):
         env_file=".env",
         env_file_encoding="utf-8",
         extra="ignore",
+        populate_by_name=True,
     )
 
     # Базовые метаданные сервиса и параметры сетевого биндинга внутри Docker-сети
@@ -259,6 +276,69 @@ class CoreSettings(BaseSettings):
         description="Maximum number of concurrent google-antigravity subprocesses inside the container.",
     )
 
+    # Настройки мульти-тенантной аутентификации и OAuth 2.1 (RFC 9728 / RFC 8414 / PKCE)
+    auth_mode: AuthMode = Field(
+        default=DEFAULT_AUTH_MODE,
+        validation_alias=AliasChoices("MCP_COOP_AUTH_MODE", "AUTH_MODE"),
+        description="Authentication mode: 'dev' for local Docker compatibility or 'oauth' for strict OAuth 2.1.",
+    )
+    jwt_secret: str = Field(
+        default=DEFAULT_JWT_SECRET,
+        validation_alias=AliasChoices("MCP_COOP_JWT_SECRET", "JWT_SECRET"),
+        description="HMAC secret used to sign and verify OAuth 2.1 JWT access tokens.",
+    )
+    jwt_algorithm: str = Field(
+        default=DEFAULT_JWT_ALGORITHM,
+        validation_alias=AliasChoices("MCP_COOP_JWT_ALGORITHM", "JWT_ALGORITHM"),
+        description="JWT signing algorithm (default HS256).",
+    )
+    access_token_ttl_seconds: int = Field(
+        default=DEFAULT_ACCESS_TOKEN_TTL_SECONDS,
+        ge=60,
+        le=86_400,
+        validation_alias=AliasChoices(
+            "MCP_COOP_ACCESS_TOKEN_TTL_SECONDS",
+            "ACCESS_TOKEN_TTL_SECONDS",
+        ),
+        description="Lifetime of issued JWT access tokens in seconds.",
+    )
+    refresh_token_ttl_seconds: int = Field(
+        default=DEFAULT_REFRESH_TOKEN_TTL_SECONDS,
+        ge=300,
+        le=31_536_000,
+        validation_alias=AliasChoices(
+            "MCP_COOP_REFRESH_TOKEN_TTL_SECONDS",
+            "REFRESH_TOKEN_TTL_SECONDS",
+        ),
+        description="Lifetime of opaque OAuth 2.1 refresh tokens in seconds.",
+    )
+    auth_code_ttl_seconds: int = Field(
+        default=DEFAULT_AUTH_CODE_TTL_SECONDS,
+        ge=30,
+        le=900,
+        validation_alias=AliasChoices(
+            "MCP_COOP_AUTH_CODE_TTL_SECONDS",
+            "AUTH_CODE_TTL_SECONDS",
+        ),
+        description="Lifetime of single-use PKCE authorization codes in seconds.",
+    )
+    public_base_url: str = Field(
+        default="",
+        validation_alias=AliasChoices("MCP_COOP_PUBLIC_BASE_URL", "PUBLIC_BASE_URL"),
+        description="Optional public origin URL used in OAuth discovery metadata and WWW-Authenticate challenges.",
+    )
+    oauth_allowed_scopes: str = Field(
+        default=DEFAULT_OAUTH_SCOPES_STR,
+        validation_alias=AliasChoices("MCP_COOP_OAUTH_SCOPES", "OAUTH_SCOPES"),
+        description="Space- or comma-separated list of supported OAuth scopes.",
+    )
+    default_tenant_id: str = Field(
+        default=DEFAULT_TENANT_ID,
+        min_length=1,
+        validation_alias=AliasChoices("MCP_COOP_DEFAULT_TENANT_ID", "DEFAULT_TENANT_ID"),
+        description="Fallback tenant identifier used in local dev mode and legacy row backfill.",
+    )
+
     @property
     def decisions_api_configured(self) -> bool:
         """Проверяет, активирован ли внешний LLM-арбитр для фильтрации правил в цикле Harness."""
@@ -291,6 +371,34 @@ class CoreSettings(BaseSettings):
     def antigravity_sdk_configured(self) -> bool:
         """Проверяет, заданы ли учётные данные для запуска микро-агентов google-antigravity SDK."""
         return self.antigravity_auth_mode != AntigravityAuthMode.UNCONFIGURED
+
+    @property
+    def oauth_scopes_tuple(self) -> tuple[str, ...]:
+        """Возвращает нормализованный кортеж поддерживаемых OAuth scope с сохранением порядка."""
+        tokens = [
+            item.strip()
+            for item in re.split(r"[\s,]+", self.oauth_allowed_scopes.strip())
+            if item.strip()
+        ]
+        if not tokens:
+            return DEFAULT_OAUTH_SCOPES
+        return tuple(dict.fromkeys(tokens))
+
+    @property
+    def has_insecure_oauth_secret(self) -> bool:
+        """Определяет, используется ли небезопасный dev-секрет или слишком короткий ключ в AUTH_MODE=oauth."""
+        if self.auth_mode != AuthMode.OAUTH:
+            return False
+        stripped = self.jwt_secret.strip()
+        return self.jwt_secret == DEFAULT_JWT_SECRET or len(stripped) < MIN_PROD_JWT_SECRET_LENGTH
+
+    def ensure_oauth_secret_valid(self) -> None:
+        """Блокирует подпись/проверку токенов в OAuth-режиме при слабом или дефолтном JWT-секрете."""
+        if self.has_insecure_oauth_secret:
+            raise ValueError(
+                "MCP_COOP_JWT_SECRET must be set to a strong secret of at least "
+                f"{MIN_PROD_JWT_SECRET_LENGTH} characters when AUTH_MODE=oauth"
+            )
 
 
 @lru_cache(maxsize=1)

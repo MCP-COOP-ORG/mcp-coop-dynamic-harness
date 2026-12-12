@@ -59,6 +59,15 @@ from src.core.api.routes_management import (
     register_project,
     upsert_provider,
 )
+from src.core.api.routes_oauth import (
+    oauth_authorization_server_metadata,
+    oauth_authorize_get,
+    oauth_authorize_post,
+    oauth_protected_resource_metadata,
+    oauth_register_client,
+    oauth_router,
+    oauth_token,
+)
 from src.core.api.routes_sync import (
     consolidate_harness_components,
     ingest_workspace_components,
@@ -121,6 +130,13 @@ __all__ = [
     "list_harness_components",
     "list_providers",
     "management_router",
+    "oauth_authorization_server_metadata",
+    "oauth_authorize_get",
+    "oauth_authorize_post",
+    "oauth_protected_resource_metadata",
+    "oauth_register_client",
+    "oauth_router",
+    "oauth_token",
     "patch_harness_component",
     "patch_provider",
     "register_project",
