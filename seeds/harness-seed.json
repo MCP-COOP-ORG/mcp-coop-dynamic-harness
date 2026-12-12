@@ -414,13 +414,18 @@
           "clean architecture",
           "solid",
           "dependency rule",
+          "dependency inversion",
           "boundaries",
-          "domain",
+          "domain core",
+          "vertical slice",
+          "hexagonal",
           "чистая архитектура",
           "границы модулей",
-          "инверсия зависимостей"
+          "инверсия зависимостей",
+          "архитектурные слои",
+          "изоляция домена"
         ],
-        "keywords_text": "clean architecture solid dependency rule boundaries domain чистая архитектура границы модулей инверсия зависимостей"
+        "keywords_text": "clean architecture, solid, dependency rule, dependency inversion, boundaries, domain core, vertical slice, hexagonal, чистая архитектура, границы модулей, инверсия зависимостей, архитектурные слои, изоляция домена"
       },
       "status": "composed",
       "score": 1.0,
@@ -444,14 +449,18 @@
           "nodejs",
           "bun",
           "esm",
-          "async",
+          "using",
+          "disposable",
+          "iterator helpers",
+          "temporal",
+          "abortsignal",
           "event loop",
-          "package.json",
           "рантайм js",
           "нода",
-          "бан"
+          "бан",
+          "современный js"
         ],
-        "keywords_text": "javascript nodejs bun esm async event loop package.json рантайм js нода бан"
+        "keywords_text": "javascript, nodejs, bun, esm, using, disposable, iterator helpers, temporal, abortsignal, event loop, рантайм js, нода, бан, современный js"
       },
       "status": "composed",
       "score": 1.0,
@@ -473,14 +482,18 @@
           "typescript",
           "strict",
           "noUncheckedIndexedAccess",
-          "unknown",
-          "any",
-          "branded types",
+          "isolatedDeclarations",
           "erasableSyntaxOnly",
+          "unknown",
+          "zero any",
+          "branded types",
+          "satisfies",
+          "type narrowing",
           "тайпскрипт",
-          "строгая типизация"
+          "строгая типизация",
+          "убрать any"
         ],
-        "keywords_text": "typescript strict noUncheckedIndexedAccess unknown any branded types erasableSyntaxOnly тайпскрипт строгая типизация"
+        "keywords_text": "typescript, strict, noUncheckedIndexedAccess, isolatedDeclarations, erasableSyntaxOnly, unknown, zero any, branded types, satisfies, type narrowing, тайпскрипт, строгая типизация, убрать any"
       },
       "status": "composed",
       "score": 1.0,
@@ -503,15 +516,20 @@
           "ports and adapters",
           "clean architecture",
           "onion architecture",
+          "vertical slice",
           "domain layer",
           "use cases",
+          "repository pattern",
+          "anti-corruption layer",
           "dependency inversion",
           "гексагональная",
           "порты и адаптеры",
           "чистая архитектура",
-          "слои домена"
+          "слои домена",
+          "разделение слоев",
+          "рефакторинг архитектуры"
         ],
-        "keywords_text": "hexagonal ports and adapters clean architecture onion architecture domain layer use cases dependency inversion гексагональная порты и адаптеры чистая архитектура слои домена"
+        "keywords_text": "hexagonal, ports and adapters, clean architecture, onion architecture, vertical slice, domain layer, use cases, repository pattern, anti-corruption layer, dependency inversion, гексагональная, порты и адаптеры, чистая архитектура, слои домена, разделение слоев, рефакторинг архитектуры"
       },
       "status": "composed",
       "score": 1.0,
@@ -541,17 +559,22 @@
         },
         "keywords": [
           "typescript",
-          "ts",
           "tsconfig",
           "branded types",
           "discriminated unions",
+          "type-state",
+          "satisfies",
+          "result type",
+          "standard schema",
           "erasableSyntaxOnly",
           "generics",
           "type guard",
           "тайпскрипт",
-          "типизация ts"
+          "типизация ts",
+          "паттерны typescript",
+          "утилиты типов"
         ],
-        "keywords_text": "typescript ts tsconfig branded types discriminated unions erasableSyntaxOnly generics type guard тайпскрипт типизация ts"
+        "keywords_text": "typescript, tsconfig, branded types, discriminated unions, type-state, satisfies, result type, standard schema, erasableSyntaxOnly, generics, type guard, тайпскрипт, типизация ts, паттерны typescript, утилиты типов"
       },
       "status": "composed",
       "score": 1.0,
@@ -585,11 +608,16 @@
           "event loop",
           "streams",
           "abortcontroller",
+          "abortsignal",
+          "using",
+          "temporal",
           "node runtime",
+          "node:fs",
           "нода",
-          "бэкенд node"
+          "бэкенд node",
+          "стримы node"
         ],
-        "keywords_text": "nodejs node.js ecmascript esm event loop streams abortcontroller node runtime нода бэкенд node"
+        "keywords_text": "nodejs, node.js, ecmascript, esm, event loop, streams, abortcontroller, abortsignal, using, temporal, node runtime, node:fs, нода, бэкенд node, стримы node"
       },
       "status": "composed",
       "score": 1.0,
@@ -601,7 +629,7 @@
       "stack_tags": [
         "swift"
       ],
-      "title": "Swift",
+      "title": "Swift 6 Concurrency, SwiftPM & Language Idioms",
       "description": "Activate when writing, refactoring, debugging, or testing Swift code, configuring SwiftPM packages, or developing native apps and services for Apple platforms (macOS, iOS).",
       "content": "# Swift 6.2+ Production Blueprint\n\n## 1. Concurrency & Isolation Invariants (Swift 6.2+ Approachable Concurrency)\n- **No stateless actors:** never wrap pure logic or stateless network clients in `actor`; use `struct`/`Sendable` + explicit `@concurrent` offloading for heavy CPU/I/O work.\n- **Actor reentrancy guard:** never assume actor state before an `await` still holds after `await`; re-validate invariants or use an in-flight `Task` dictionary to coalesce concurrent requests.\n- **Synchronous shared state:** prefer `Synchronization.Mutex` (macOS 15+) over `actor` for fast synchronous critical sections without suspension points.\n- **Structured concurrency:** bound fan-out with `ThrowingDiscardingTaskGroup` / `withThrowingTaskGroup` (never unbounded `Task.detached`); cancel/cleanup streams via `onTermination` and protect critical teardown with `withTaskCancellationShield` where needed.\n\n## 2. Value Semantics, Zero-Overhead DI & Errors\n- Prefer `struct` + static polymorphism (`some Protocol`) or struct-witness DI over existential `any Protocol` on hot paths.\n- Use typed throws (`throws(DomainError)`) for exhaustive domain failure handling; avoid untyped stringly errors.\n- On performance-critical buffers, prefer `Span`, `InlineArray`, and `~Copyable` over unsafe pointer casts.\n\n## 3. Verification & Project Hygiene (Learned from Production Audits)\n- **Swift Testing:** prefer `import Testing` (`@Suite`, `@Test`, `#expect`, `#require`) for new unit tests; isolate flaky I/O behind protocol/witness doubles.\n- **500-line file ceiling:** keep every Swift file strictly under 500 lines (split into focused extensions/helpers when approaching 450 lines to pass `make audit`).\n- **Format before strict lint:** always run `make format` before `swiftlint --strict --quiet` and `swift test`.\n- **Host tooling:** `rg` is not installed on this macOS host — use `git grep -n` or `grep -rn`.\n\n## 4. Legacy (Banned) -> Modern Swift 6+ Idiom\n| Legacy / Banned | Modern Idiom |\n| :--- | :--- |\n| `DispatchQueue.main.async` / `OperationQueue` | `@MainActor`, `async/await`, `TaskGroup` |\n| `NSLock` / `os_unfair_lock` / stateless `actor` | `Synchronization.Mutex` or `@concurrent` `Sendable` struct |\n| `Combine` for one-shot async / simple streams | `async/await`, `AsyncStream`, `@Observable` |\n| `XCTAssert*` for new pure-Swift tests | `import Testing` (`#expect`, `#require`) |\n| `any Protocol` in generic hot paths | `some Protocol` / struct witness |\n",
       "metadata": {
@@ -610,11 +638,14 @@
         "keywords": [
           "swift",
           "swift 6",
+          "swiftpm",
           "swift package",
           "concurrency",
+          "structured concurrency",
           "actor",
           "sendable",
           "mutex",
+          "taskgroup",
           "swift testing",
           "swiftlint",
           "xcodebuild",
@@ -636,7 +667,7 @@
             "\\bnonisolated\\b"
           ]
         },
-        "keywords_text": "swift swift 6 swift package concurrency actor sendable mutex swift testing swiftlint xcodebuild свифт код на свифте конкурентность swift"
+        "keywords_text": "swift, swift 6, swiftpm, swift package, concurrency, structured concurrency, actor, sendable, mutex, taskgroup, swift testing, swiftlint, xcodebuild, свифт, код на свифте, конкурентность swift"
       },
       "status": "composed",
       "score": 1.0,
@@ -649,7 +680,7 @@
         "swiftui",
         "swift"
       ],
-      "title": "SwiftUI",
+      "title": "SwiftUI Views, State & Liquid Glass Interfaces",
       "description": "Activate when building, styling, refactoring, or debugging SwiftUI views, screens, navigation, state management, animations, or Liquid Glass interfaces on iOS and macOS.",
       "content": "# SwiftUI & Liquid Glass Production Blueprint (macOS 15+ / 26 Tahoe)\n\n## 1. Identity, Diffing & `@Observable` Ownership\n- **Stable structural identity:** never use `UUID()` or array indices as `ForEach` IDs; never toggle `AnyView` or branch root view types unnecessarily — mutate modifiers/state instead so `AttributeGraph` preserves identity.\n- **Observation discipline:** prefer `@Observable` classes over `ObservableObject`/`@Published`.\n  - Own a model in a view → `@State private var model = MyModel()`\n  - Read-only / non-binding injection → `let model: MyModel` or `@Environment(MyModel.self)`\n  - Need `$model.prop` bindings → `@Bindable var model: MyModel`\n- Keep `body` pure and lightweight: no side effects, no heavy sorting/filtering inside `body`; offload work to `.task(id:)` with cooperative cancellation.\n\n## 2. Modern Layout & Navigation\n- **Zero `GeometryReader` abuse:** use `containerRelativeFrame`, `.onGeometryChange(for:of:action:)`, `ViewThatFits`, `Layout` protocol, or `visualEffect` instead of `GeometryReader` wherever possible.\n- **State-driven navigation:** drive `NavigationStack(path:)`, `NavigationSplitView`, sheets (`.sheet(item:)`), and alerts from explicit value-typed route/state models.\n- For large lists/timelines, use `LazyVStack` / `List` with stable IDs and minimal per-row `@Observable` dependencies to avoid full-list invalidation.\n\n## 3. Liquid Glass Optical Chrome (macOS 26 Tahoe / iOS 26+)\n- **Layer invariant:** apply Liquid Glass **only to floating control chrome** (toolbars, floating panels, navigation/inspector controls) — **never** to scrollable content cards or dense text backgrounds.\n- **Modifier order:** apply `.glassEffect(...)` *after* layout/padding/shape modifiers; add `.interactive()` only for tappable controls.\n- **Grouping & morphing:** wrap adjacent glass controls in `GlassEffectContainer` and coordinate transitions with `glassEffectID(_:in:)` / `glassEffectUnion` + concentric corner radii (`ContainerRelativeShape` / `.rect(corners: .concentric)`).\n\n## 4. Legacy (Banned) -> Modern SwiftUI Idiom\n| Legacy / Banned | Modern Idiom |\n| :--- | :--- |\n| `ObservableObject` / `@StateObject` / `@ObservedObject` | `@Observable` + `@State` / `@Bindable` / `@Environment` |\n| `GeometryReader` for measuring width/scroll | `.onGeometryChange` / `containerRelativeFrame` / `visualEffect` |\n| `.onAppear { Task { ... } }` | `.task(id:)` (auto-cancelled on disappearance/id change) |\n| `NavigationView` / `AnyView` | `NavigationStack` / `NavigationSplitView` / `@ViewBuilder` |\n| `.background(.ultraThinMaterial)` on Tahoe floating chrome | `.glassEffect(...)` inside `GlassEffectContainer` |\n",
       "metadata": {
@@ -658,6 +689,7 @@
         "keywords": [
           "swiftui",
           "observable",
+          "bindable",
           "view",
           "layout",
           "liquid glass",
@@ -670,7 +702,6 @@
           "верстка swiftui",
           "интерфейс swiftui",
           "кнопка",
-          "окно",
           "анимация",
           "скролл",
           "чат ui"
@@ -687,7 +718,7 @@
             "\\b(?:@Observable|@Bindable|NavigationStack|glassEffect|GlassEffectContainer|ViewBuilder)\\b"
           ]
         },
-        "keywords_text": "swiftui observable view layout liquid glass navigationstack animation sheet toolbar свифтюай экран swiftui верстка swiftui интерфейс swiftui кнопка окно анимация скролл чат ui"
+        "keywords_text": "swiftui, observable, bindable, view, layout, liquid glass, navigationstack, animation, sheet, toolbar, свифтюай, экран swiftui, верстка swiftui, интерфейс swiftui, кнопка, анимация, скролл, чат ui"
       },
       "status": "composed",
       "score": 1.0,
@@ -700,7 +731,7 @@
         "macos",
         "swift"
       ],
-      "title": "macOS",
+      "title": "macOS Desktop, AppKit Bridges & Sandboxing",
       "description": "Activate when developing, refactoring, or packaging native macOS desktop applications, menu bar utilities, multi-window layouts, AppKit bridges, background services, or notarized releases.",
       "content": "# macOS Native Architecture Blueprint (AppKit + SwiftUI)\n\n## 1. SwiftUI vs. AppKit Decision Matrix\n- **Use SwiftUI for:** settings, inspectors, sidebars, toolbars, standard lists/forms, declarative state-driven views, Liquid Glass chrome.\n- **Bridge AppKit (`NSViewRepresentable` / `NSWindowController`) for:** high-frequency text editors (`NSTextView`), non-activating floating panels (`NSPanel`), custom responder-chain / global shortcut handling, drag-and-drop file promises, and low-level window chrome.\n\n## 2. Scenes, Windows & Keyboard-First Ergonomics\n- Use explicit `WindowGroup` / `Window` (single-instance utility) / `Settings` / `MenuBarExtra` scenes with stable scene IDs and `.defaultSize` / `.windowResizability`.\n- Respect macOS responder chain: wire standard commands via `.commands { CommandGroup(...) }` and `.keyboardShortcut(...)`; never trap standard `Cmd+C/V/W/Q`.\n- When opening `Settings` from an accessory / menu-bar app, activate the app (`NSApp.activate(ignoringOtherApps: true)`) before invoking `openSettings()`.\n\n## 3. AppKit Bridging & Layout-Loop Prevention\n- **Prevent 100% CPU layout loops in `NSHostingView` / `NSHostingController`:** set `sizingOptions` explicitly (e.g. `.intrinsicContentSize` only when intended), avoid mutating SwiftUI `@State` synchronously inside `layout()` / `updateNSView`, and guard re-entrant frame updates.\n- **Floating `NSPanel`:** use `.nonactivatingPanel` style mask, set `isReleasedWhenClosed = false` when owned by Swift ARC, and clean up observers/delegates on close.\n\n## 4. Sandboxing, Security & Background Helpers\n- Persist user-selected folder access across launches with **Security-Scoped Bookmarks** (`startAccessingSecurityScopedResource()` paired with `defer { stopAccessingSecurityScopedResource() }`).\n- Use `SMAppService` (macOS 13+) for login items / background agents; isolate privileged or crash-prone helpers via XPC with audit-token / code-signing peer validation.\n- Verify hardened runtime, entitlements, and `xcodebuild` scheme/destination (`platform=macOS`) cleanly before release.\n\n## 5. Legacy / iOS-Biased (Banned) -> Native macOS Idiom\n| Legacy / iOS-Biased | Native macOS Idiom |\n| :--- | :--- |\n| `UIKit` patterns / full-screen modal sheets for everything | Multi-window `WindowGroup`, `Inspector`, `Settings` scene, `Popover` |\n| `LSSharedFileList` / `SMLoginItemSetEnabled` | `SMAppService` |\n| Raw `FileManager` access to arbitrary user folders in sandbox | `NSOpenPanel` + Security-Scoped Bookmarks |\n| Unbounded `NSHostingView` frame feedback | Explicit `sizingOptions` + async state updates |\n",
       "metadata": {
@@ -713,9 +744,11 @@
           "nswindow",
           "nshostingview",
           "menubar",
+          "menu bar extra",
           "sandbox",
           "xpc",
           "smappservice",
+          "notarization",
           "security-scoped bookmark",
           "мак ос",
           "приложение macos",
@@ -737,7 +770,7 @@
             "com\\.apple\\.security\\.app-sandbox"
           ]
         },
-        "keywords_text": "macos appkit nspanel nswindow nshostingview menubar sandbox xpc smappservice security-scoped bookmark мак ос приложение macos окно macos меню бар десктоп mac"
+        "keywords_text": "macos, appkit, nspanel, nswindow, nshostingview, menubar, menu bar extra, sandbox, xpc, smappservice, notarization, security-scoped bookmark, мак ос, приложение macos, окно macos, меню бар, десктоп mac"
       },
       "status": "composed",
       "score": 1.0,
@@ -749,13 +782,12 @@
       "stack_tags": [
         "bun"
       ],
-      "title": "Bun Runtime & Toolkit",
-      "description": "Bun runtime technology tag stub (empty skill in DB).",
-      "content": "",
+      "title": "Bun Runtime, Package Manager & Native APIs",
+      "description": "Use when running or building JavaScript/TypeScript projects with Bun (bun test, bun install, Bun.serve, Bun.file, Bun.sql, bun.lock).",
+      "content": "# Bun Runtime & Tooling Patterns\n\n## 1. Native APIs & Fast Tooling\n- **DO** use `bun install`, `bun run`, `bunx`, and `bun test` consistently (never mix `npm`/`yarn` lockfiles with `bun.lock`).\n- **DO** prefer Bun's zero-overhead native primitives (`Bun.serve()`, `Bun.file()`, `Bun.write()`, `Bun.password`, `Bun.hash()`) when targeting Bun exclusively, or standard Web APIs (`fetch`, `Request`, `Response`, `crypto.subtle`) for portable code.\n- **DO** configure test preload, coverage, and registry behavior cleanly in `bunfig.toml`.\n\n## 2. TypeScript & Node Compatibility\n- **DO** author strict ESM with explicit `.ts` / `.js` extensions and `--erasableSyntaxOnly`-compatible TypeScript so Bun's native transpiler runs without emit surprises.\n- **DON'T** rely on Node-specific internal hacks or CommonJS `require()` in new Bun modules.\n",
       "metadata": {
         "execution_mode": "semantic",
         "category": "runtime",
-        "is_empty_stub": true,
         "detectors": {
           "file_markers": [
             "bun.lockb",
@@ -765,9 +797,25 @@
           "node_packages": [],
           "python_packages": [],
           "content_patterns": []
-        }
+        },
+        "keywords": [
+          "bun",
+          "bun install",
+          "bun run",
+          "bun test",
+          "bunx",
+          "bun.serve",
+          "bun.file",
+          "bunfig.toml",
+          "bun.lock",
+          "бан",
+          "рантайм bun",
+          "тесты bun",
+          "пакеты bun"
+        ],
+        "keywords_text": "bun, bun install, bun run, bun test, bunx, bun.serve, bun.file, bunfig.toml, bun.lock, бан, рантайм bun, тесты bun, пакеты bun"
       },
-      "status": "disabled",
+      "status": "composed",
       "score": 1.0,
       "version": 1
     },
@@ -777,13 +825,12 @@
       "stack_tags": [
         "python"
       ],
-      "title": "Python Language & Ecosystem",
-      "description": "Python language technology tag stub (empty skill in DB).",
-      "content": "",
+      "title": "Python 3.12+ Typing, Asyncio & Packaging Idioms",
+      "description": "Use when writing, refactoring, or typing modern Python 3.12+ modules, asyncio concurrency, dataclasses, context managers, or virtual environments.",
+      "content": "# Python 3.12+ Engineering Best Practices\n\n## 1. Modern Typing & Data Modeling\n- **DO** use `from __future__ import annotations`, built-in generics (`list[str]`, `dict[str, Any]`, `X | None`), `typing.Protocol` for structural interfaces, and `@dataclass(frozen=True, slots=True)` for immutable value objects.\n- **DO** use `StrEnum` / `Enum` and `Final` constants instead of raw magic strings.\n- **DON'T** use mutable default arguments (`def fn(items=[])`), bare `except:`, or untyped `dict` bags across module boundaries.\n\n## 2. Asyncio & Resource Safety\n- **DO** prefer `asyncio.TaskGroup()` and `asyncio.timeout(seconds)` over raw `asyncio.gather()` and `wait_for()`.\n- **DO** wrap file handles, HTTP clients, and DB pools in `with` / `async with` context managers (`contextlib.asynccontextmanager`).\n- **DON'T** call blocking I/O (`requests`, `time.sleep`, heavy sync disk I/O) directly inside an `async def` coroutine; offload with `asyncio.to_thread()` or use native async clients (`httpx`, `asyncpg`).\n\n## 3. Packaging, Tooling & Error Handling\n- **DO** declare dependencies and tool config (`ruff`, `pytest`, `mypy`) in `pyproject.toml`, and invoke tools via project `.venv/bin/` when global shims are absent.\n- **DO** raise specific domain exceptions with explicit chaining (`raise DomainError(\"...\") from exc`) and use `pathlib.Path` instead of `os.path`.\n",
       "metadata": {
         "execution_mode": "semantic",
         "category": "language",
-        "is_empty_stub": true,
         "detectors": {
           "file_markers": [
             "pyproject.toml",
@@ -792,9 +839,28 @@
           "node_packages": [],
           "python_packages": [],
           "content_patterns": []
-        }
+        },
+        "keywords": [
+          "python",
+          "python 3.12",
+          "asyncio",
+          "taskgroup",
+          "dataclass",
+          "protocol",
+          "typing",
+          "mypy",
+          "ruff",
+          "pyproject.toml",
+          "venv",
+          "context manager",
+          "питон",
+          "асинхронность python",
+          "типизация python",
+          "виртуальное окружение"
+        ],
+        "keywords_text": "python, python 3.12, asyncio, taskgroup, dataclass, protocol, typing, mypy, ruff, pyproject.toml, venv, context manager, питон, асинхронность python, типизация python, виртуальное окружение"
       },
-      "status": "disabled",
+      "status": "composed",
       "score": 1.0,
       "version": 1
     },
@@ -804,13 +870,12 @@
       "stack_tags": [
         "docker"
       ],
-      "title": "Docker & Container Compose",
-      "description": "Docker & Compose infrastructure tag stub (empty skill in DB).",
-      "content": "",
+      "title": "Dockerfiles, Multi-Stage Builds & Compose Stacks",
+      "description": "Use when authoring Dockerfiles, multi-stage builds, docker-compose.yml healthchecks, volumes, networks, .dockerignore, or debugging container startups.",
+      "content": "# Docker & Compose Best Practices\n\n## 1. Lean, Cache-Friendly Dockerfiles\n- **DO** use multi-stage builds, pin base image major/minor tags (`python:3.12-slim`, `node:22-alpine`), and copy dependency manifests (`pyproject.toml`, `package.json`) *before* source code to maximize layer caching.\n- **DO** maintain a strict `.dockerignore` (exclude `.git`, `.venv`, `node_modules`, `.backups`, tests, local artifacts) and run app processes as a non-root user.\n- **DON'T** bake secrets or `.env` files into image layers.\n\n## 2. Docker Compose & Reliability\n- **DO** define `healthcheck` on every stateful service (Postgres, Redis, API) and wire startup order with `depends_on: { service: { condition: service_healthy } }`.\n- **DO** bind local dev ports to `127.0.0.1:PORT:PORT` and use named volumes for database state; remember on macOS Docker Desktop never shrink Virtual Disk Limit without backing up volumes first.\n",
       "metadata": {
         "execution_mode": "semantic",
         "category": "infrastructure",
-        "is_empty_stub": true,
         "detectors": {
           "file_markers": [
             "Dockerfile",
@@ -822,9 +887,27 @@
           "node_packages": [],
           "python_packages": [],
           "content_patterns": []
-        }
+        },
+        "keywords": [
+          "docker",
+          "dockerfile",
+          "docker compose",
+          "compose.yml",
+          "multi-stage",
+          "healthcheck",
+          "volume",
+          "dockerignore",
+          "container",
+          "pgdata",
+          "докер",
+          "контейнер",
+          "докер компоуз",
+          "образ docker",
+          "волюм docker"
+        ],
+        "keywords_text": "docker, dockerfile, docker compose, compose.yml, multi-stage, healthcheck, volume, dockerignore, container, pgdata, докер, контейнер, докер компоуз, образ docker, волюм docker"
       },
-      "status": "disabled",
+      "status": "composed",
       "score": 1.0,
       "version": 1
     },
@@ -834,13 +917,12 @@
       "stack_tags": [
         "rust"
       ],
-      "title": "Rust & Cargo Ecosystem",
-      "description": "Rust language technology tag stub (empty skill in DB).",
-      "content": "",
+      "title": "Rust Ownership, Error Handling, Tokio & Clippy",
+      "description": "Use when writing or refactoring Rust crates, ownership/borrowing, Result/thiserror/anyhow, async Tokio tasks, traits, Cargo workspaces, or Clippy lints.",
+      "content": "# Rust Production Best Practices\n\n## 1. Ownership, Types & Error Handling\n- **DO** model domain invariants with enums, newtype wrappers, and `Result<T, E>` (`thiserror` for library error enums, `anyhow` at binary/CLI boundaries).\n- **DO** prefer borrowing (`&str`, `&[T]`) over unnecessary `.clone()` and use iterators cleanly without intermediate `Vec` allocations when streaming.\n- **DON'T** use `.unwrap()` or `.expect()` in production library/service paths — propagate errors with `?` or handle them explicitly.\n\n## 2. Async Tokio & Verification\n- **DO** avoid holding `std::sync::MutexGuard` across `.await` points; offload CPU-heavy work via `tokio::task::spawn_blocking`.\n- **DO** run `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and `cargo test` as the standard verification gate.\n",
       "metadata": {
         "execution_mode": "semantic",
         "category": "language",
-        "is_empty_stub": true,
         "detectors": {
           "file_markers": [
             "Cargo.toml"
@@ -848,9 +930,26 @@
           "node_packages": [],
           "python_packages": [],
           "content_patterns": []
-        }
+        },
+        "keywords": [
+          "rust",
+          "cargo",
+          "borrow checker",
+          "ownership",
+          "lifetime",
+          "tokio",
+          "thiserror",
+          "anyhow",
+          "clippy",
+          "serde",
+          "trait",
+          "раст",
+          "код на rust",
+          "асинхронность tokio"
+        ],
+        "keywords_text": "rust, cargo, borrow checker, ownership, lifetime, tokio, thiserror, anyhow, clippy, serde, trait, раст, код на rust, асинхронность tokio"
       },
-      "status": "disabled",
+      "status": "composed",
       "score": 1.0,
       "version": 1
     },
@@ -860,13 +959,12 @@
       "stack_tags": [
         "go"
       ],
-      "title": "Go (Golang) Ecosystem",
-      "description": "Go language technology tag stub (empty skill in DB).",
-      "content": "",
+      "title": "Go Idioms, Context Cancellation, Goroutines & Testing",
+      "description": "Use when writing or refactoring Go packages, context.Context propagation, error wrapping, goroutines/channels, interfaces, or table-driven go test suites.",
+      "content": "# Go Engineering Standards\n\n## 1. Idiomatic Design & Error Wrapping\n- **DO** accept small interfaces on the consumer side and return concrete structs from constructors.\n- **DO** wrap errors with context (`fmt.Errorf(\"load user %s: %w\", id, err)`) and inspect them with `errors.Is` / `errors.As`.\n- **DON'T** ignore returned errors (`_ = ...`) or use `panic` for expected operational failures.\n\n## 2. Context, Concurrency & Testing\n- **DO** pass `ctx context.Context` as the first parameter of every I/O function and respect `ctx.Done()` in loops/goroutines.\n- **DO** bound goroutine lifetimes with `errgroup.WithContext(ctx)` and verify concurrency safety with `go test -race ./...` and table-driven tests.\n",
       "metadata": {
         "execution_mode": "semantic",
         "category": "language",
-        "is_empty_stub": true,
         "detectors": {
           "file_markers": [
             "go.mod"
@@ -874,9 +972,26 @@
           "node_packages": [],
           "python_packages": [],
           "content_patterns": []
-        }
+        },
+        "keywords": [
+          "golang",
+          "go",
+          "goroutine",
+          "channel",
+          "context.context",
+          "errgroup",
+          "go test",
+          "go.mod",
+          "interface",
+          "fmt.errorf",
+          "голанг",
+          "горутина",
+          "контекст go",
+          "тесты go"
+        ],
+        "keywords_text": "golang, go, goroutine, channel, context.context, errgroup, go test, go.mod, interface, fmt.errorf, голанг, горутина, контекст go, тесты go"
       },
-      "status": "disabled",
+      "status": "composed",
       "score": 1.0,
       "version": 1
     },
@@ -886,13 +1001,12 @@
       "stack_tags": [
         "java"
       ],
-      "title": "Java & JVM Ecosystem",
-      "description": "Java & JVM ecosystem tag stub (empty skill in DB).",
-      "content": "",
+      "title": "Java 21+ Records, Virtual Threads, Sealed Types & JUnit",
+      "description": "Use when developing Java 21+ services, records, sealed interfaces, pattern matching, Virtual Threads, Spring/Gradle/Maven builds, or JUnit 5 tests.",
+      "content": "# Java 21+ Modern Best Practices\n\n## 1. Immutable Data & Pattern Matching\n- **DO** model DTOs and value objects as `record`s and closed domain hierarchies as `sealed interface` with exhaustive `switch` pattern matching.\n- **DO** return `Optional<T>` (never `null`) for absent return values and use `List.copyOf()` / `Map.copyOf()` for defensive immutability.\n- **DON'T** swallow checked exceptions or rely on legacy `Date` / `Calendar` (use `java.time.Instant`, `ZonedDateTime`, `Duration`).\n\n## 2. Concurrency, Resource Safety & Testing\n- **DO** use `try-with-resources` for every `AutoCloseable` handle and leverage Virtual Threads (`Executors.newVirtualThreadPerTaskExecutor()`) for blocking I/O without pinning `synchronized` locks.\n- **DO** write fast JUnit 5 tests (`@ParameterizedTest`, AssertJ) and isolate DB/broker integration tests with Testcontainers.\n",
       "metadata": {
         "execution_mode": "semantic",
         "category": "language",
-        "is_empty_stub": true,
         "detectors": {
           "file_markers": [
             "pom.xml",
@@ -904,9 +1018,25 @@
           "content_patterns": [
             "\\b(?:spring-boot|jakarta|maven|gradle)\\b"
           ]
-        }
+        },
+        "keywords": [
+          "java",
+          "java 21",
+          "jvm",
+          "record",
+          "sealed interface",
+          "virtual threads",
+          "spring boot",
+          "junit 5",
+          "gradle",
+          "maven",
+          "джава",
+          "виртуальные потоки",
+          "тесты junit"
+        ],
+        "keywords_text": "java, java 21, jvm, record, sealed interface, virtual threads, spring boot, junit 5, gradle, maven, джава, виртуальные потоки, тесты junit"
       },
-      "status": "disabled",
+      "status": "composed",
       "score": 1.0,
       "version": 1
     },
@@ -916,13 +1046,12 @@
       "stack_tags": [
         "react"
       ],
-      "title": "React UI Library",
-      "description": "React frontend technology tag stub (empty skill in DB).",
-      "content": "",
+      "title": "React 19 Components, Hooks, Actions & State",
+      "description": "Use when building or refactoring React 19 UI components, hooks (useActionState, useOptimistic, use), state architecture, rendering performance, or accessibility.",
+      "content": "# React 19 Component & State Best Practices\n\n## 1. Pure Rendering & Minimal Effects\n- **DO** keep render functions pure and compute derived state inline during render rather than syncing state in `useEffect`.\n- **DO** reserve `useEffect` strictly for synchronizing with external systems (subscriptions, DOM APIs, non-React widgets) and always return a cleanup function (e.g., `AbortController.abort()`).\n- **DON'T** scatter premature `useMemo`/`useCallback` everywhere when React Compiler or simple component composition solves it cleanly.\n\n## 2. React 19 Actions, Forms & Composition\n- **DO** use `useActionState`, `useFormStatus`, and `useOptimistic` for async mutations and pending UI states instead of manual `isLoading`/`error` boolean triplets.\n- **DO** colocate state as close to its consumers as possible, prefer composition (`children`) over deep prop drilling, and use semantic HTML + ARIA attributes for accessibility.\n",
       "metadata": {
         "execution_mode": "semantic",
         "category": "frontend",
-        "is_empty_stub": true,
         "detectors": {
           "file_markers": [],
           "node_packages": [
@@ -930,9 +1059,27 @@
           ],
           "python_packages": [],
           "content_patterns": []
-        }
+        },
+        "keywords": [
+          "react",
+          "react 19",
+          "jsx",
+          "tsx",
+          "hooks",
+          "useeffect",
+          "useactionstate",
+          "useoptimistic",
+          "useref",
+          "component",
+          "rerender",
+          "реакт",
+          "компонент react",
+          "хуки react",
+          "состояние react"
+        ],
+        "keywords_text": "react, react 19, jsx, tsx, hooks, useeffect, useactionstate, useoptimistic, useref, component, rerender, реакт, компонент react, хуки react, состояние react"
       },
-      "status": "disabled",
+      "status": "composed",
       "score": 1.0,
       "version": 1
     },
@@ -942,13 +1089,12 @@
       "stack_tags": [
         "next"
       ],
-      "title": "Next.js Framework",
-      "description": "Next.js framework technology tag stub (empty skill in DB).",
-      "content": "",
+      "title": "Next.js App Router, Server Components & Caching",
+      "description": "Use when building Next.js App Router pages, React Server Components (RSC), Server Actions, route handlers, caching/revalidation, or middleware.",
+      "content": "# Next.js App Router Best Practices\n\n## 1. Server-First Component Boundaries\n- **DO** keep pages and layouts as React Server Components by default; push `\"use client\"` leaves as deep down the component tree as possible.\n- **DO** fetch data directly on the server close to where it is rendered and stream slow sections with `<Suspense fallback={...}>` + `loading.tsx`.\n- **DON'T** pass non-serializable values (functions, class instances, DB objects) across the Server → Client boundary or leak secrets into `NEXT_PUBLIC_*` variables.\n\n## 2. Mutations, Caching & Routing\n- **DO** validate and authorize every Server Action and Route Handler (`route.ts`) as a public endpoint (never trust client-passed IDs or roles).\n- **DO** use explicit caching and targeted invalidation (`revalidateTag`, `revalidatePath`) and provide `error.tsx` / `not-found.tsx` boundaries per route segment.\n",
       "metadata": {
         "execution_mode": "semantic",
         "category": "frontend",
-        "is_empty_stub": true,
         "detectors": {
           "file_markers": [],
           "node_packages": [
@@ -956,9 +1102,26 @@
           ],
           "python_packages": [],
           "content_patterns": []
-        }
+        },
+        "keywords": [
+          "nextjs",
+          "next.js",
+          "app router",
+          "server components",
+          "rsc",
+          "use client",
+          "server actions",
+          "revalidatepath",
+          "revalidatetag",
+          "route handler",
+          "некст",
+          "апп роутер",
+          "серверные компоненты",
+          "серверные экшены"
+        ],
+        "keywords_text": "nextjs, next.js, app router, server components, rsc, use client, server actions, revalidatepath, revalidatetag, route handler, некст, апп роутер, серверные компоненты, серверные экшены"
       },
-      "status": "disabled",
+      "status": "composed",
       "score": 1.0,
       "version": 1
     },
@@ -968,13 +1131,12 @@
       "stack_tags": [
         "vue"
       ],
-      "title": "Vue.js Framework",
-      "description": "Vue.js frontend technology tag stub (empty skill in DB).",
-      "content": "",
+      "title": "Vue 3 Composition API, Script Setup & Pinia",
+      "description": "Use when developing Vue 3 Single File Components (<script setup>), reactivity (ref, computed, watchEffect), composables, Vue Router, or Pinia stores.",
+      "content": "# Vue 3 Composition API Best Practices\n\n## 1. Script Setup & Typed SFCs\n- **DO** use `<script setup lang=\"ts\">` with type-based `defineProps<Props>()`, `defineEmits<Emits>()`, and `defineModel<T>()` for clean two-way bindings.\n- **DO** prefer `ref()` over `reactive()` for predictable reassignment and destructuring; derive values via `computed()` instead of mutating inside `watch()`.\n- **DON'T** mutate props directly or destructure reactive objects without `toRefs()` / `storeToRefs()`.\n\n## 2. Composables & Pinia State\n- **DO** extract reusable stateful logic into `useXxx()` composables that clean up listeners/timers via `onUnmounted` or `onWatcherCleanup`.\n- **DO** use Pinia Setup Stores (`defineStore(\"name\", () => { ... })`) for shared cross-route state and keep component-local state inside the component.\n",
       "metadata": {
         "execution_mode": "semantic",
         "category": "frontend",
-        "is_empty_stub": true,
         "detectors": {
           "file_markers": [],
           "node_packages": [
@@ -982,9 +1144,26 @@
           ],
           "python_packages": [],
           "content_patterns": []
-        }
+        },
+        "keywords": [
+          "vue",
+          "vue 3",
+          "script setup",
+          "composition api",
+          "composable",
+          "pinia",
+          "ref",
+          "computed",
+          "watcheffect",
+          "sfc",
+          "вью",
+          "компонент vue",
+          "сторы pinia",
+          "реактивность vue"
+        ],
+        "keywords_text": "vue, vue 3, script setup, composition api, composable, pinia, ref, computed, watcheffect, sfc, вью, компонент vue, сторы pinia, реактивность vue"
       },
-      "status": "disabled",
+      "status": "composed",
       "score": 1.0,
       "version": 1
     },
@@ -994,13 +1173,12 @@
       "stack_tags": [
         "svelte"
       ],
-      "title": "Svelte / SvelteKit",
-      "description": "Svelte frontend technology tag stub (empty skill in DB).",
-      "content": "",
+      "title": "Svelte 5 Runes, Snippets & SvelteKit Loaders",
+      "description": "Use when writing Svelte 5 components with Runes ($state, $derived, $effect, $props), snippets, or SvelteKit server load functions and form actions.",
+      "content": "# Svelte 5 & SvelteKit Best Practices\n\n## 1. Runes Reactivity\n- **DO** use Svelte 5 runes (`$state`, `$derived`, `$derived.by`, `$props`, `$bindable`) instead of legacy `export let` and `$:` reactive labels.\n- **DO** compute derived values with `$derived` rather than writing to `$state` inside `$effect`; reserve `$effect` strictly for DOM/external side effects with teardown returns.\n- **DO** replace legacy `<slot>` with typed `{#snippet ...}` and `{@render ...}` blocks.\n\n## 2. SvelteKit Data & Security\n- **DO** keep secrets and DB access strictly inside `+page.server.ts` / `+server.ts` and validate Form Actions (`actions`) on the server with structured `fail(400, ...)` responses.\n- **DO** enhance forms progressively with `use:enhance` while keeping full non-JS fallback intact.\n",
       "metadata": {
         "execution_mode": "semantic",
         "category": "frontend",
-        "is_empty_stub": true,
         "detectors": {
           "file_markers": [],
           "node_packages": [
@@ -1008,9 +1186,25 @@
           ],
           "python_packages": [],
           "content_patterns": []
-        }
+        },
+        "keywords": [
+          "svelte",
+          "svelte 5",
+          "sveltekit",
+          "runes",
+          "$state",
+          "$derived",
+          "$effect",
+          "$props",
+          "snippet",
+          "form actions",
+          "свелт",
+          "руны svelte",
+          "компонент svelte"
+        ],
+        "keywords_text": "svelte, svelte 5, sveltekit, runes, $state, $derived, $effect, $props, snippet, form actions, свелт, руны svelte, компонент svelte"
       },
-      "status": "disabled",
+      "status": "composed",
       "score": 1.0,
       "version": 1
     },
@@ -1020,13 +1214,12 @@
       "stack_tags": [
         "express"
       ],
-      "title": "Express.js HTTP Server",
-      "description": "Express.js backend technology tag stub (empty skill in DB).",
-      "content": "",
+      "title": "Express 5 Routers, Async Errors & Security Middleware",
+      "description": "Use when building or refactoring Express.js HTTP APIs, routers, middleware chains, centralized error handlers, helmet/CORS security, or graceful shutdown.",
+      "content": "# Express 5 API Engineering\n\n## 1. Clean Middleware & Async Error Handling\n- **DO** upgrade to Express 5 (native rejected-Promise forwarding) or wrap async handlers so every rejected promise reaches a single 4-arg error middleware `(err, req, res, next)`.\n- **DO** keep route handlers thin: validate `req.body` / `req.params` / `req.query` via schema middleware, delegate to domain services, and return consistent status codes.\n- **DON'T** swallow errors silently, call `res.json()` twice, or leak stack traces in production responses.\n\n## 2. Security & Operations\n- **DO** enable `helmet()`, strict `cors()` allowlists, `express.json({ limit: \"1mb\" })`, and rate limiting on public endpoints.\n- **DO** implement graceful `SIGTERM`/`SIGINT` shutdown (`server.close()` + draining DB pools) and expose a lightweight `/health` probe.\n",
       "metadata": {
         "execution_mode": "semantic",
         "category": "backend",
-        "is_empty_stub": true,
         "detectors": {
           "file_markers": [],
           "node_packages": [
@@ -1034,9 +1227,24 @@
           ],
           "python_packages": [],
           "content_patterns": []
-        }
+        },
+        "keywords": [
+          "express",
+          "express.js",
+          "express 5",
+          "router",
+          "middleware",
+          "req res next",
+          "helmet",
+          "cors",
+          "error handler",
+          "экспресс",
+          "мидлварь express",
+          "роутер express"
+        ],
+        "keywords_text": "express, express.js, express 5, router, middleware, req res next, helmet, cors, error handler, экспресс, мидлварь express, роутер express"
       },
-      "status": "disabled",
+      "status": "composed",
       "score": 1.0,
       "version": 1
     },
@@ -1046,13 +1254,12 @@
       "stack_tags": [
         "fastify"
       ],
-      "title": "Fastify Web Framework",
-      "description": "Fastify backend technology tag stub (empty skill in DB).",
-      "content": "",
+      "title": "Fastify Plugins, Encapsulation & JSON Schema Validation",
+      "description": "Use when building high-throughput Fastify APIs, plugin encapsulation (fastify-plugin), JSON Schema / TypeBox validation, hooks, or Pino structured logging.",
+      "content": "# Fastify Production Patterns\n\n## 1. Plugin Encapsulation & Lifecycle\n- **DO** structure features as encapsulated Fastify plugins registered via `fastify.register()`; wrap shared infrastructure decorators (DB, Redis, auth) with `fastify-plugin` (`fp`) only when parent-scope sharing is intended.\n- **DO** use lifecycle hooks (`onRequest`, `preHandler`, `onSend`, `onClose`) cleanly and return values directly from `async` route handlers instead of mixing `reply.send()` and `return`.\n\n## 2. Schema-First Validation & Serialization\n- **DO** define request AND response schemas (TypeBox / JSON Schema / Zod type provider) on every route — Fastify compiles fast serializers (`fast-json-stringify`) and strips accidental secret fields from responses.\n- **DO** rely on Fastify's built-in Pino logger (`request.log.info(...)`) instead of `console.log`.\n",
       "metadata": {
         "execution_mode": "semantic",
         "category": "backend",
-        "is_empty_stub": true,
         "detectors": {
           "file_markers": [],
           "node_packages": [
@@ -1060,9 +1267,24 @@
           ],
           "python_packages": [],
           "content_patterns": []
-        }
+        },
+        "keywords": [
+          "fastify",
+          "fastify-plugin",
+          "typebox",
+          "json schema",
+          "encapsulation",
+          "pino",
+          "onrequest",
+          "prehandler",
+          "decorate",
+          "фастифай",
+          "плагин fastify",
+          "схема fastify"
+        ],
+        "keywords_text": "fastify, fastify-plugin, typebox, json schema, encapsulation, pino, onrequest, prehandler, decorate, фастифай, плагин fastify, схема fastify"
       },
-      "status": "disabled",
+      "status": "composed",
       "score": 1.0,
       "version": 1
     },
@@ -1072,13 +1294,12 @@
       "stack_tags": [
         "nestjs"
       ],
-      "title": "NestJS Framework",
-      "description": "NestJS backend technology tag stub (empty skill in DB).",
-      "content": "",
+      "title": "NestJS Modules, DI Providers, Guards & Pipes",
+      "description": "Use when architecting NestJS applications, feature modules, injectable services, DTO validation pipes, guards, interceptors, or exception filters.",
+      "content": "# NestJS Architecture & DI Standards\n\n## 1. Feature Modules & Clean DI\n- **DO** organize code into cohesive Feature Modules (`@Module`) exporting only their public service facade; avoid circular module dependencies (`forwardRef` is a design smell).\n- **DO** keep `@Controller` classes thin (HTTP routing + DTO mapping only) and place business rules in `@Injectable()` domain services/use cases.\n- **DO** register global `ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true })`.\n\n## 2. Cross-Cutting Concerns & Lifecycle\n- **DO** use the right Nest primitive: **Guards** for auth/RBAC, **Pipes** for input validation/transformation, **Interceptors** for logging/timeout/response shaping, and **Exception Filters** for domain-to-HTTP error mapping.\n- **DO** implement `OnModuleDestroy` / `enableShutdownHooks()` so DB pools and queues close cleanly on `SIGTERM`.\n",
       "metadata": {
         "execution_mode": "semantic",
         "category": "backend",
-        "is_empty_stub": true,
         "detectors": {
           "file_markers": [],
           "node_packages": [
@@ -1087,9 +1308,25 @@
           ],
           "python_packages": [],
           "content_patterns": []
-        }
+        },
+        "keywords": [
+          "nestjs",
+          "nest.js",
+          "injectable",
+          "controller",
+          "guard",
+          "interceptor",
+          "pipe",
+          "exception filter",
+          "dto",
+          "dependency injection",
+          "нест",
+          "модуль nestjs",
+          "контроллер nestjs"
+        ],
+        "keywords_text": "nestjs, nest.js, injectable, controller, guard, interceptor, pipe, exception filter, dto, dependency injection, нест, модуль nestjs, контроллер nestjs"
       },
-      "status": "disabled",
+      "status": "composed",
       "score": 1.0,
       "version": 1
     },
@@ -1099,13 +1336,12 @@
       "stack_tags": [
         "prisma"
       ],
-      "title": "Prisma ORM",
-      "description": "Prisma ORM database tag stub (empty skill in DB).",
-      "content": "",
+      "title": "Prisma ORM Schema, Typed Queries & Safe Migrations",
+      "description": "Use when editing schema.prisma, running prisma migrate, writing PrismaClient queries, interactive transactions, select/include projections, or preventing N+1.",
+      "content": "# Prisma ORM Production Patterns\n\n## 1. Client Lifecycle & Lean Queries\n- **DO** instantiate a single shared `PrismaClient` per process (global singleton in dev HMR) and disconnect cleanly on shutdown.\n- **DO** use explicit `select` or narrow `include` projections so queries never fetch sensitive or oversized columns unnecessarily.\n- **DO** use `prisma.$transaction([...])` or interactive `prisma.$transaction(async (tx) => ...)` for atomic multi-step writes, keeping external HTTP calls *outside* the transaction.\n\n## 2. Schema & Migrations\n- **DO** add explicit `@@index([...])` for foreign keys and frequent filter/sort columns in `schema.prisma`.\n- **DO** use `prisma migrate dev` locally and `prisma migrate deploy` in CI/production; never run `prisma db push` against production databases.\n",
       "metadata": {
         "execution_mode": "semantic",
         "category": "database",
-        "is_empty_stub": true,
         "detectors": {
           "file_markers": [],
           "node_packages": [
@@ -1114,9 +1350,23 @@
           ],
           "python_packages": [],
           "content_patterns": []
-        }
+        },
+        "keywords": [
+          "prisma",
+          "schema.prisma",
+          "prismaclient",
+          "prisma migrate",
+          "prisma generate",
+          "$transaction",
+          "select include",
+          "prisma orm",
+          "призма",
+          "схема prisma",
+          "миграция prisma"
+        ],
+        "keywords_text": "prisma, schema.prisma, prismaclient, prisma migrate, prisma generate, $transaction, select include, prisma orm, призма, схема prisma, миграция prisma"
       },
-      "status": "disabled",
+      "status": "composed",
       "score": 1.0,
       "version": 1
     },
@@ -1126,13 +1376,12 @@
       "stack_tags": [
         "drizzle-orm"
       ],
-      "title": "Drizzle ORM",
-      "description": "Drizzle ORM database tag stub (empty skill in DB).",
-      "content": "",
+      "title": "Drizzle ORM Type-Safe SQL, Schemas & Drizzle Kit",
+      "description": "Use when writing Drizzle ORM schemas (pgTable/sqliteTable), SQL-like query builders, relational queries, transactions, or drizzle-kit migrations.",
+      "content": "# Drizzle ORM Best Practices\n\n## 1. Schema-as-Code & Type Inference\n- **DO** define tables, indexes, and foreign keys cleanly in modular `schema/*.ts` files using `pgTable` and derive DTO/domain types via `typeof table.$inferSelect` / `$inferInsert`.\n- **DO** pass `{ schema }` into `drizzle(pool, { schema })` to unlock typed relational queries (`db.query.users.findMany(...)`) alongside explicit SQL builder queries (`db.select().from(...).where(...)`).\n\n## 2. Safe SQL, Transactions & Migrations\n- **DO** use parameterized `sql\\`...\\`` tagged templates for custom expressions (never `sql.raw()` with untrusted input) and `.returning()` for insert/update feedback.\n- **DO** wrap multi-table writes in `await db.transaction(async (tx) => ...)` and generate reviewed SQL migrations via `drizzle-kit generate` + `drizzle-kit migrate`.\n",
       "metadata": {
         "execution_mode": "semantic",
         "category": "database",
-        "is_empty_stub": true,
         "detectors": {
           "file_markers": [],
           "node_packages": [
@@ -1140,9 +1389,24 @@
           ],
           "python_packages": [],
           "content_patterns": []
-        }
+        },
+        "keywords": [
+          "drizzle",
+          "drizzle-orm",
+          "drizzle-kit",
+          "pgtable",
+          "eq and or",
+          "returning",
+          "sql template",
+          "inferselectmodel",
+          "inferinsertmodel",
+          "дризл",
+          "схема drizzle",
+          "миграция drizzle"
+        ],
+        "keywords_text": "drizzle, drizzle-orm, drizzle-kit, pgtable, eq and or, returning, sql template, inferselectmodel, inferinsertmodel, дризл, схема drizzle, миграция drizzle"
       },
-      "status": "disabled",
+      "status": "composed",
       "score": 1.0,
       "version": 1
     },
@@ -1152,13 +1416,12 @@
       "stack_tags": [
         "vitest"
       ],
-      "title": "Vitest Testing Framework",
-      "description": "Vitest testing technology tag stub (empty skill in DB).",
-      "content": "",
+      "title": "Vitest Unit/Integration Testing, Mocks & Coverage",
+      "description": "Use when writing or debugging Vitest test suites, vi.mock/vi.spyOn, fake timers, workspaces, snapshots, or TypeScript test configs.",
+      "content": "# Vitest Testing Best Practices\n\n## 1. Deterministic & Isolated Suites\n- **DO** structure tests with clear Arrange-Act-Assert blocks and use `it.each(...)` for parameterized edge-case tables.\n- **DO** enable `restoreMocks: true` / `clearMocks: true` in `vitest.config.ts` and reset fake timers (`vi.useFakeTimers()` → `vi.useRealTimers()`) so mocks never bleed across tests.\n- **DO** mock external I/O boundaries (`fetch`, DB adapters, clocks) rather than internal implementation details.\n\n## 2. Speed & Type Safety\n- **DO** keep unit tests pure and parallel-safe; separate heavy integration suites via Vitest workspaces or `*.integration.test.ts`.\n- **DON'T** commit huge fragile `.snap` files — prefer explicit `toEqual` / `toMatchObject` or small `toMatchInlineSnapshot()`.\n",
       "metadata": {
         "execution_mode": "semantic",
         "category": "testing",
-        "is_empty_stub": true,
         "detectors": {
           "file_markers": [],
           "node_packages": [
@@ -1166,9 +1429,23 @@
           ],
           "python_packages": [],
           "content_patterns": []
-        }
+        },
+        "keywords": [
+          "vitest",
+          "vi.mock",
+          "vi.spyon",
+          "vi.usefaketimers",
+          "describe it expect",
+          "vitest.config",
+          "coverage",
+          "витест",
+          "юнит тест ts",
+          "моки vitest",
+          "тестирование vitest"
+        ],
+        "keywords_text": "vitest, vi.mock, vi.spyon, vi.usefaketimers, describe it expect, vitest.config, coverage, витест, юнит тест ts, моки vitest, тестирование vitest"
       },
-      "status": "disabled",
+      "status": "composed",
       "score": 1.0,
       "version": 1
     },
@@ -1178,13 +1455,12 @@
       "stack_tags": [
         "playwright"
       ],
-      "title": "Playwright E2E Testing",
-      "description": "Playwright testing technology tag stub (empty skill in DB).",
-      "content": "",
+      "title": "Playwright E2E Tests, Locators, Fixtures & Traces",
+      "description": "Use when writing or stabilizing Playwright end-to-end browser tests, role/label locators, web-first assertions, auth storageState, network mocking, or trace debugging.",
+      "content": "# Playwright E2E Engineering Standards\n\n## 1. Resilient Locators & Web-First Assertions\n- **DO** locate elements by user-facing semantics: `page.getByRole()`, `getByLabel()`, `getByPlaceholder()`, `getByText()`, and `getByTestId()` as a last resort.\n- **DO** use auto-retrying web-first assertions (`await expect(locator).toBeVisible()`, `toHaveText(...)`, `toHaveURL(...)`).\n- **DON'T** use brittle CSS/XPath chains (`div > span:nth-child(3)`) or arbitrary `page.waitForTimeout(3000)` sleeps.\n\n## 2. Isolation, Auth & Debugging\n- **DO** reuse authenticated sessions via `storageState` setup projects instead of logging in through the UI before every test.\n- **DO** stub flaky third-party APIs with `page.route(...)` and enable `trace: \"on-first-retry\"` in `playwright.config.ts` for fast CI failure forensics.\n",
       "metadata": {
         "execution_mode": "semantic",
         "category": "testing",
-        "is_empty_stub": true,
         "detectors": {
           "file_markers": [],
           "node_packages": [
@@ -1193,9 +1469,25 @@
           ],
           "python_packages": [],
           "content_patterns": []
-        }
+        },
+        "keywords": [
+          "playwright",
+          "e2e test",
+          "getbyrole",
+          "getbylabel",
+          "locator",
+          "storagestate",
+          "page.route",
+          "trace viewer",
+          "flaky test",
+          "плейврайт",
+          "e2e тест",
+          "браузерный тест",
+          "локатор playwright"
+        ],
+        "keywords_text": "playwright, e2e test, getbyrole, getbylabel, locator, storagestate, page.route, trace viewer, flaky test, плейврайт, e2e тест, браузерный тест, локатор playwright"
       },
-      "status": "disabled",
+      "status": "composed",
       "score": 1.0,
       "version": 1
     },
@@ -1205,13 +1497,12 @@
       "stack_tags": [
         "tailwindcss"
       ],
-      "title": "Tailwind CSS",
-      "description": "Tailwind CSS styling technology tag stub (empty skill in DB).",
-      "content": "",
+      "title": "Tailwind CSS v4 Design Tokens, Layout & Responsive UI",
+      "description": "Use when styling UI with Tailwind CSS v4 (@theme, CSS variables), responsive grids/flexbox, dark mode, component variants, or purging style bloat.",
+      "content": "# Tailwind CSS v4 Engineering Standards\n\n## 1. Design Tokens & v4 CSS-First Config\n- **DO** define semantic design tokens (colors, spacing, fonts, radii) in `@theme` CSS variables instead of scattering arbitrary hex codes (`bg-[#1a2b3c]`) across components.\n- **DO** build reusable UI variants via component props (e.g., `cva` / `cn` with `tailwind-merge`) instead of overusing `@apply` in CSS files.\n\n## 2. Layout, Responsiveness & Accessibility\n- **DO** design mobile-first (`flex-col md:flex-row`), prefer CSS Grid/Flex `gap-*` over fragile child margins, and use `size-*` for square elements.\n- **DO** include explicit `focus-visible:ring-*`, sufficient contrast in both light and `dark:` themes, and `motion-reduce:` fallbacks for animations.\n- **DON'T** construct class names dynamically via string concatenation (`bg-${color}-500`), because Tailwind's static scanner cannot detect them.\n",
       "metadata": {
         "execution_mode": "semantic",
         "category": "frontend",
-        "is_empty_stub": true,
         "detectors": {
           "file_markers": [],
           "node_packages": [
@@ -1219,9 +1510,25 @@
           ],
           "python_packages": [],
           "content_patterns": []
-        }
+        },
+        "keywords": [
+          "tailwindcss",
+          "tailwind",
+          "tailwind v4",
+          "@theme",
+          "utility classes",
+          "responsive",
+          "dark mode",
+          "cva",
+          "css variables",
+          "тейлвинд",
+          "стили tailwind",
+          "верстка tailwind",
+          "адаптив"
+        ],
+        "keywords_text": "tailwindcss, tailwind, tailwind v4, @theme, utility classes, responsive, dark mode, cva, css variables, тейлвинд, стили tailwind, верстка tailwind, адаптив"
       },
-      "status": "disabled",
+      "status": "composed",
       "score": 1.0,
       "version": 1
     },
@@ -1231,13 +1538,12 @@
       "stack_tags": [
         "fastapi"
       ],
-      "title": "FastAPI Web Framework",
-      "description": "FastAPI Python web framework tag stub (empty skill in DB).",
-      "content": "",
+      "title": "FastAPI Routers, Lifespan & Dependency Injection",
+      "description": "Use when designing FastAPI endpoints, APIRouter modules, Lifespan startup/shutdown hooks, Depends injection, streaming/SSE, or HTTP error handlers.",
+      "content": "# FastAPI Production Patterns\n\n## 1. Application Lifecycle & Dependencies\n- **DO** initialize shared resources (DB pools, Redis clients, HTTP clients) inside `@asynccontextmanager async def lifespan(app: FastAPI)` and store them on `app.state`.\n- **DO** inject dependencies via `Annotated[Service, Depends(get_service)]` so routes stay thin and testable with `app.dependency_overrides`.\n- **DON'T** use deprecated `@app.on_event(\"startup\")` or create new DB/HTTP clients per request.\n\n## 2. Routing, Schemas & Error Contracts\n- **DO** split endpoints by domain into modular `APIRouter(prefix=..., tags=...)` files and declare explicit `response_model` / `status_code`.\n- **DO** map domain exceptions to structured JSON error payloads in centralized `@app.exception_handler(...)` hooks instead of leaking tracebacks.\n- **DO** use `BackgroundTasks` only for lightweight fire-and-forget post-response work; never rely on it for durable jobs.\n\n## 3. Concurrency & Performance\n- **DO** declare `async def` only when awaiting async I/O; use plain `def` for sync CPU/blocking endpoints so FastAPI runs them in its threadpool.\n- **DON'T** block the ASGI event loop inside `async def` routes or middlewares.\n",
       "metadata": {
         "execution_mode": "semantic",
         "category": "backend",
-        "is_empty_stub": true,
         "detectors": {
           "file_markers": [],
           "node_packages": [],
@@ -1247,9 +1553,28 @@
           "content_patterns": [
             "\\bfastapi\\b"
           ]
-        }
+        },
+        "keywords": [
+          "fastapi",
+          "apirouter",
+          "depends",
+          "lifespan",
+          "starlette",
+          "uvicorn",
+          "httpexception",
+          "middleware",
+          "backgroundtasks",
+          "response_model",
+          "sse",
+          "фастапи",
+          "эндпоинт fastapi",
+          "роутер fastapi",
+          "мидлварь",
+          "зависимости depends"
+        ],
+        "keywords_text": "fastapi, apirouter, depends, lifespan, starlette, uvicorn, httpexception, middleware, backgroundtasks, response_model, sse, фастапи, эндпоинт fastapi, роутер fastapi, мидлварь, зависимости depends"
       },
-      "status": "disabled",
+      "status": "composed",
       "score": 1.0,
       "version": 1
     },
@@ -1259,13 +1584,12 @@
       "stack_tags": [
         "fastmcp"
       ],
-      "title": "FastMCP / Model Context Protocol",
-      "description": "FastMCP & MCP server technology tag stub (empty skill in DB).",
-      "content": "",
+      "title": "FastMCP Servers, Tools, Resources & Transports",
+      "description": "Use when building or debugging Model Context Protocol (MCP) servers with FastMCP, tool schemas, resources, prompts, stdio/SSE/Streamable HTTP transports.",
+      "content": "# FastMCP Server Engineering\n\n## 1. Tool & Resource Design\n- **DO** decorate tools with `@mcp.tool()` using strict type annotations and `Field(description=...)` so clients receive unambiguous JSON Schema contracts.\n- **DO** keep tool docstrings concise and action-oriented (what it does, required preconditions, return shape); return structured JSON-serializable dicts or Pydantic models.\n- **DO** expose read-only data via `@mcp.resource(\"scheme://...\")` and reusable templates via `@mcp.prompt()`.\n- **DON'T** print debug logs to `stdout` when running over `stdio` transport — always log to `stderr` so JSON-RPC frames stay intact.\n\n## 2. Security, Idempotency & Lifespan\n- **DO** validate paths, workspace boundaries, and destructive flags inside every mutating MCP tool; fail closed with actionable error messages.\n- **DO** share DB/Redis pools via FastMCP lifespan context rather than opening connections per tool invocation.\n- **DO** keep Streamable HTTP / SSE endpoints mounted cleanly (e.g., `/mcp`) with explicit timeouts and graceful cancellation.\n",
       "metadata": {
         "execution_mode": "semantic",
         "category": "protocol",
-        "is_empty_stub": true,
         "detectors": {
           "file_markers": [],
           "node_packages": [],
@@ -1276,9 +1600,25 @@
           "content_patterns": [
             "\\b(?:fastmcp|mcp)\\b"
           ]
-        }
+        },
+        "keywords": [
+          "fastmcp",
+          "mcp server",
+          "mcp tool",
+          "mcp resource",
+          "streamable http",
+          "stdio transport",
+          "tool schema",
+          "context",
+          "model context protocol",
+          "мсп сервер",
+          "инструмент mcp",
+          "протокол mcp",
+          "фастмсп"
+        ],
+        "keywords_text": "fastmcp, mcp server, mcp tool, mcp resource, streamable http, stdio transport, tool schema, context, model context protocol, мсп сервер, инструмент mcp, протокол mcp, фастмсп"
       },
-      "status": "disabled",
+      "status": "composed",
       "score": 1.0,
       "version": 1
     },
@@ -1288,13 +1628,12 @@
       "stack_tags": [
         "pydantic"
       ],
-      "title": "Pydantic v2 Data Validation",
-      "description": "Pydantic v2 schema validation tag stub (empty skill in DB).",
-      "content": "",
+      "title": "Pydantic v2 Models, Validators & BaseSettings",
+      "description": "Use when authoring Pydantic v2 BaseModel schemas, field/model validators, TypeAdapter, ConfigDict, serialization, or pydantic-settings configuration.",
+      "content": "# Pydantic v2 Best Practices\n\n## 1. V2 Idioms & Strict Configuration\n- **DO** use `model_config = ConfigDict(extra=\"forbid\", frozen=True, str_strip_whitespace=True)` for external request/config contracts.\n- **DO** use v2 APIs: `model_validate()`, `model_validate_json()`, `model_dump(mode=\"json\", exclude_none=True)`, `@field_validator`, and `@model_validator(mode=\"after\")`.\n- **DON'T** use legacy v1 APIs (`class Config:`, `@validator`, `.dict()`, `.parse_obj()`).\n\n## 2. Performance & Typed Settings\n- **DO** use `TypeAdapter(list[MyModel])` for validating root collections or union payloads without wrapper models.\n- **DO** centralize environment configuration in `pydantic_settings.BaseSettings` with `SettingsConfigDict(env_file=\".env\", extra=\"ignore\")` and typed defaults (Zero-Hardcode).\n- **DO** use `Annotated[str, Field(min_length=1, max_length=200)]` and discriminated unions (`Field(discriminator=\"kind\")`) for fast, exact parsing.\n",
       "metadata": {
         "execution_mode": "semantic",
         "category": "library",
-        "is_empty_stub": true,
         "detectors": {
           "file_markers": [],
           "node_packages": [],
@@ -1304,9 +1643,25 @@
           "content_patterns": [
             "\\bpydantic\\b"
           ]
-        }
+        },
+        "keywords": [
+          "pydantic",
+          "pydantic v2",
+          "basemodel",
+          "field_validator",
+          "model_validator",
+          "configdict",
+          "typeadapter",
+          "basesettings",
+          "model_dump",
+          "model_validate",
+          "валидация pydantic",
+          "схема pydantic",
+          "настройки settings"
+        ],
+        "keywords_text": "pydantic, pydantic v2, basemodel, field_validator, model_validator, configdict, typeadapter, basesettings, model_dump, model_validate, валидация pydantic, схема pydantic, настройки settings"
       },
-      "status": "disabled",
+      "status": "composed",
       "score": 1.0,
       "version": 1
     },
@@ -1316,13 +1671,12 @@
       "stack_tags": [
         "asyncpg"
       ],
-      "title": "asyncpg PostgreSQL Driver",
-      "description": "asyncpg async PostgreSQL driver tag stub (empty skill in DB).",
-      "content": "",
+      "title": "asyncpg Connection Pools, Transactions & Queries",
+      "description": "Use when working with asyncpg connection pools, parameterized $1/$2 queries, transactions, JSONB codecs, COPY bulk inserts, or statement caching.",
+      "content": "# asyncpg Production Patterns\n\n## 1. Pooling & Parameterized Queries\n- **DO** create one `asyncpg.create_pool(min_size=..., max_size=..., command_timeout=...)` per process and acquire connections via `async with pool.acquire() as conn:`.\n- **DO** always use positional `$1, $2, ...` parameters and explicit casts when needed (`$1::text[]`, `$2::jsonb`, `$3::vector`).\n- **DON'T** interpolate strings into SQL (`f\"SELECT ... {val}\"`) or pass a single `conn` concurrently to multiple `asyncio.gather()` tasks.\n\n## 2. Transactions, Bulk Writes & Codecs\n- **DO** wrap multi-statement writes in `async with conn.transaction():`; use nested `transaction()` blocks for savepoints.\n- **DO** use `conn.executemany()` or `conn.copy_records_to_table()` for batch ingestion instead of row-by-row loops.\n- **DO** register JSONB or pgvector codecs in pool `init=` callback when passing native Python dicts/vectors repeatedly.\n",
       "metadata": {
         "execution_mode": "semantic",
         "category": "database",
-        "is_empty_stub": true,
         "detectors": {
           "file_markers": [],
           "node_packages": [],
@@ -1332,9 +1686,25 @@
           "content_patterns": [
             "\\basyncpg\\b"
           ]
-        }
+        },
+        "keywords": [
+          "asyncpg",
+          "create_pool",
+          "fetch",
+          "fetchrow",
+          "fetchval",
+          "executemany",
+          "copy_records_to_table",
+          "connection pool",
+          "transaction",
+          "jsonb codec",
+          "пул соединений",
+          "транзакция asyncpg",
+          "запрос asyncpg"
+        ],
+        "keywords_text": "asyncpg, create_pool, fetch, fetchrow, fetchval, executemany, copy_records_to_table, connection pool, transaction, jsonb codec, пул соединений, транзакция asyncpg, запрос asyncpg"
       },
-      "status": "disabled",
+      "status": "composed",
       "score": 1.0,
       "version": 1
     },
@@ -1344,13 +1714,12 @@
       "stack_tags": [
         "sqlalchemy"
       ],
-      "title": "SQLAlchemy ORM & Core",
-      "description": "SQLAlchemy database toolkit tag stub (empty skill in DB).",
-      "content": "",
+      "title": "SQLAlchemy 2.0 Async ORM, Sessions & Alembic",
+      "description": "Use when building SQLAlchemy 2.0 async engines, DeclarativeBase Mapped models, select() queries, AsyncSession lifecycles, eager loading, or Alembic migrations.",
+      "content": "# SQLAlchemy 2.0 Async Patterns\n\n## 1. Declarative 2.0 & Explicit Queries\n- **DO** define models using `DeclarativeBase`, `Mapped[T]`, and `mapped_column(...)` for full static type safety.\n- **DO** write 2.0-style statements (`select(User).where(User.id == uid)`) executed via `await session.scalars(stmt)`.\n- **DON'T** use legacy 1.x `session.query(...)` or implicit lazy loading in async code (it raises `MissingGreenlet`).\n\n## 2. AsyncSession & N+1 Prevention\n- **DO** configure `async_sessionmaker(engine, expire_on_commit=False)` and scope one `AsyncSession` per unit of work / HTTP request.\n- **DO** explicitly eager-load relationships with `selectinload()` (collections) or `joinedload()` (many-to-one) to prevent N+1 queries.\n- **DO** manage all schema changes via versioned Alembic migrations (`alembic revision --autogenerate`) and review generated diffs before applying.\n",
       "metadata": {
         "execution_mode": "semantic",
         "category": "database",
-        "is_empty_stub": true,
         "detectors": {
           "file_markers": [],
           "node_packages": [],
@@ -1360,9 +1729,25 @@
           "content_patterns": [
             "\\bsqlalchemy\\b"
           ]
-        }
+        },
+        "keywords": [
+          "sqlalchemy",
+          "sqlalchemy 2.0",
+          "asyncsession",
+          "mapped_column",
+          "declarativebase",
+          "selectinload",
+          "joinedload",
+          "alembic",
+          "orm",
+          "sessionmaker",
+          "алхимия",
+          "миграция alembic",
+          "модель sqlalchemy"
+        ],
+        "keywords_text": "sqlalchemy, sqlalchemy 2.0, asyncsession, mapped_column, declarativebase, selectinload, joinedload, alembic, orm, sessionmaker, алхимия, миграция alembic, модель sqlalchemy"
       },
-      "status": "disabled",
+      "status": "composed",
       "score": 1.0,
       "version": 1
     },
@@ -1372,13 +1757,12 @@
       "stack_tags": [
         "pytest"
       ],
-      "title": "Pytest Testing Framework",
-      "description": "Pytest testing framework tag stub (empty skill in DB).",
-      "content": "",
+      "title": "Pytest Fixtures, Async Tests & Parametrized Suites",
+      "description": "Use when writing or debugging pytest unit/integration tests, fixtures, monkeypatch, pytest-asyncio, parametrize matrices, or test isolation.",
+      "content": "# Pytest Engineering Standards\n\n## 1. Fixtures, Parametrization & Isolation\n- **DO** use `@pytest.mark.parametrize` to cover happy paths, boundary inputs, and failure cases cleanly without duplicating test bodies.\n- **DO** use `tmp_path` for filesystem isolation and `monkeypatch` for environment variables / attribute overrides so state never leaks between tests.\n- **DO** invoke project tests via `.venv/bin/pytest -q` when global `pytest` is not on `PATH`.\n\n## 2. Async & Mocking Discipline\n- **DO** mark async tests cleanly (`pytest-asyncio` with `asyncio_mode = \"auto\"` in `pyproject.toml`) and mock external I/O boundaries (`AsyncMock`) rather than internal private helpers.\n- **DON'T** depend on test execution order, wall-clock `time.sleep()`, or live external network calls in unit suites.\n",
       "metadata": {
         "execution_mode": "semantic",
         "category": "testing",
-        "is_empty_stub": true,
         "detectors": {
           "file_markers": [],
           "node_packages": [],
@@ -1388,9 +1772,25 @@
           "content_patterns": [
             "\\bpytest\\b"
           ]
-        }
+        },
+        "keywords": [
+          "pytest",
+          "pytest-asyncio",
+          "fixture",
+          "monkeypatch",
+          "parametrize",
+          "conftest.py",
+          "tmp_path",
+          "unittest.mock",
+          "asyncmock",
+          "пайтест",
+          "юнит тест python",
+          "фикстура pytest",
+          "запуск тестов python"
+        ],
+        "keywords_text": "pytest, pytest-asyncio, fixture, monkeypatch, parametrize, conftest.py, tmp_path, unittest.mock, asyncmock, пайтест, юнит тест python, фикстура pytest, запуск тестов python"
       },
-      "status": "disabled",
+      "status": "composed",
       "score": 1.0,
       "version": 1
     },
@@ -1400,13 +1800,12 @@
       "stack_tags": [
         "pgvector"
       ],
-      "title": "pgvector Vector Similarity Search",
-      "description": "pgvector PostgreSQL extension tag stub (empty skill in DB).",
-      "content": "",
+      "title": "pgvector Embeddings, HNSW Indexes & Hybrid Search",
+      "description": "Use when working with pgvector vector columns, cosine/inner-product similarity (<=>), HNSW/IVFFlat indexes, hybrid RRF/lexical search, or embedding backfill.",
+      "content": "# pgvector & Hybrid RAG Search\n\n## 1. Indexing & Distance Operators\n- **DO** match the index operator class to the query operator: `vector_cosine_ops` with `<=>` (`1 - (embedding <=> $1::vector)`), `vector_ip_ops` with `<#>`.\n- **DO** prefer `HNSW` (`WITH (m = 16, ef_construction = 64)`) over `IVFFlat` for dynamic tables that receive incremental inserts; consider `halfvec` to cut index RAM in half on large corpora.\n- **DO** cast parameter vectors explicitly (`$1::vector`) and filter `embedding IS NOT NULL`.\n\n## 2. Hybrid Retrieval & SEO Embedding Quality\n- **DO** embed concise semantic passports (`title | tags | keywords`) rather than 20 KB raw Markdown walls to prevent vector dilution.\n- **DO** combine vector similarity with lexical/trigram anchors and strict metadata pre-filters (`stack_tags && $tags::text[]`) so cross-stack results never leak.\n- **DO** nullify stale `embedding = NULL` on metadata updates so background backfill re-indexes automatically.\n",
       "metadata": {
         "execution_mode": "semantic",
         "category": "database",
-        "is_empty_stub": true,
         "detectors": {
           "file_markers": [],
           "node_packages": [],
@@ -1416,9 +1815,27 @@
           "content_patterns": [
             "\\bpgvector\\b"
           ]
-        }
+        },
+        "keywords": [
+          "pgvector",
+          "vector",
+          "halfvec",
+          "hnsw",
+          "ivfflat",
+          "embedding",
+          "cosine distance",
+          "hybrid search",
+          "rrf",
+          "vector_cosine_ops",
+          "rag search",
+          "векторный поиск",
+          "эмбеддинг",
+          "косинусное сходство",
+          "индекс hnsw"
+        ],
+        "keywords_text": "pgvector, vector, halfvec, hnsw, ivfflat, embedding, cosine distance, hybrid search, rrf, vector_cosine_ops, rag search, векторный поиск, эмбеддинг, косинусное сходство, индекс hnsw"
       },
-      "status": "disabled",
+      "status": "composed",
       "score": 1.0,
       "version": 1
     },
@@ -1428,13 +1845,12 @@
       "stack_tags": [
         "postgresql"
       ],
-      "title": "PostgreSQL Relational Database",
-      "description": "PostgreSQL database technology tag stub (empty skill in DB).",
-      "content": "",
+      "title": "PostgreSQL 18 Schema, Indexing, JSONB & Maintenance",
+      "description": "Use when designing PostgreSQL schemas, SQL migrations, B-Tree/GIN/partial indexes, EXPLAIN ANALYZE query plans, JSONB queries, or VACUUM/WAL maintenance.",
+      "content": "# PostgreSQL 18 Production Patterns\n\n## 1. Schema Design & Indexing\n- **DO** use `TIMESTAMPTZ` (never bare `TIMESTAMP`), `TEXT` over arbitrary `VARCHAR(N)`, `BIGINT GENERATED ALWAYS AS IDENTITY` or `UUIDv7` keys, and explicit `NOT NULL` / `CHECK` constraints.\n- **DO** create composite B-Tree indexes matching `(equality_col, range_col)`, GIN indexes for `JSONB` / `TEXT[]` (`&&`, `@>`), and partial indexes (`WHERE status = 'active'`) to keep index size small.\n- **DO** inspect slow queries with `EXPLAIN (ANALYZE, BUFFERS)` before adding indexes.\n\n## 2. Migrations, Storage & Bloat Control\n- **DO** keep migrations idempotent (`CREATE TABLE IF NOT EXISTS`, `CREATE INDEX CONCURRENTLY` for live tables) and avoid long-running `ACCESS EXCLUSIVE` locks.\n- **DO** prune append-only telemetry/log tables on a retention schedule and run `VACUUM (ANALYZE)` (or `VACUUM FULL` during maintenance) to reclaim disk bloat.\n- **DON'T** store unbounded raw blobs inside hot `JSONB` columns without size caps.\n",
       "metadata": {
         "execution_mode": "semantic",
         "category": "database",
-        "is_empty_stub": true,
         "detectors": {
           "file_markers": [],
           "node_packages": [],
@@ -1447,9 +1863,28 @@
           "content_patterns": [
             "\\bpostgres(?:ql)?\\b"
           ]
-        }
+        },
+        "keywords": [
+          "postgresql",
+          "postgres",
+          "psql",
+          "migration",
+          "explain analyze",
+          "btree",
+          "gin index",
+          "partial index",
+          "jsonb",
+          "vacuum full",
+          "wal",
+          "cte",
+          "постгрес",
+          "миграция бд",
+          "индекс postgres",
+          "оптимизация sql"
+        ],
+        "keywords_text": "postgresql, postgres, psql, migration, explain analyze, btree, gin index, partial index, jsonb, vacuum full, wal, cte, постгрес, миграция бд, индекс postgres, оптимизация sql"
       },
-      "status": "disabled",
+      "status": "composed",
       "score": 1.0,
       "version": 1
     },
@@ -1459,13 +1894,12 @@
       "stack_tags": [
         "redis"
       ],
-      "title": "Redis In-Memory Data Store",
-      "description": "Redis cache & session store tag stub (empty skill in DB).",
-      "content": "",
+      "title": "Redis Caching, TTL Keys, Streams & Distributed Locks",
+      "description": "Use when implementing Redis caching, TTL expiration, atomic Lua/pipeline operations, rate limiting, pub/sub, Streams, or distributed locks.",
+      "content": "# Redis Production Patterns\n\n## 1. Key Design, TTL & Memory Safety\n- **DO** namespace all keys cleanly (`service:domain:id`) and set explicit `EX` / `PX` TTLs on every cache or ephemeral state key.\n- **DO** use `SCAN` (never `KEYS *`) in production and batch multi-key reads/writes with `pipeline()` or `MGET`/`MSET`.\n- **DON'T** treat Redis as the sole durable source of truth for irreplaceable business data unless AOF persistence and backups are explicitly configured.\n\n## 2. Atomicity, Locks & Graceful Degradation\n- **DO** acquire short-lived locks atomically via `SET key token NX PX ttl_ms` and release via a compare-and-delete Lua script.\n- **DO** wrap non-critical Redis cache calls in narrow timeouts and fall back cleanly to PostgreSQL if Redis restarts or is temporarily unavailable.\n",
       "metadata": {
         "execution_mode": "semantic",
         "category": "database",
-        "is_empty_stub": true,
         "detectors": {
           "file_markers": [],
           "node_packages": [],
@@ -1475,9 +1909,26 @@
           "content_patterns": [
             "\\bredis\\b"
           ]
-        }
+        },
+        "keywords": [
+          "redis",
+          "redis-py",
+          "ttl",
+          "setex",
+          "pipeline",
+          "distributed lock",
+          "rate limit",
+          "pub/sub",
+          "redis streams",
+          "cache invalidation",
+          "редис",
+          "кэш redis",
+          "ключ ttl",
+          "блокировка redis"
+        ],
+        "keywords_text": "redis, redis-py, ttl, setex, pipeline, distributed lock, rate limit, pub/sub, redis streams, cache invalidation, редис, кэш redis, ключ ttl, блокировка redis"
       },
-      "status": "disabled",
+      "status": "composed",
       "score": 1.0,
       "version": 1
     },
@@ -1570,11 +2021,15 @@
           "сделай коммит",
           "закомить",
           "закоммить",
+          "перед коммитом",
           "git commit",
+          "git diff",
+          "git status",
           "commit changes",
-          "conventional commit"
+          "conventional commit",
+          "commit message"
         ],
-        "keywords_text": "коммит делай коммит сделай коммит закомить закоммить git commit commit changes conventional commit"
+        "keywords_text": "коммит, делай коммит, сделай коммит, закомить, закоммить, перед коммитом, git commit, git diff, git status, commit changes, conventional commit, commit message"
       },
       "status": "composed",
       "score": 1.0,

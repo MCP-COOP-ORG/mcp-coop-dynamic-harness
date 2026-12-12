@@ -11,7 +11,10 @@ from src.core.main import create_app as _create_app  # noqa: F401
 from src.core.harness.dynamic_rag import select_dynamic_components_for_prompt
 
 GOLDEN_RAG_PATH: Path = Path(__file__).resolve().parents[1] / "evals" / "rag_routing_golden.jsonl"
+GOLDEN_SKILLS_PATH: Path = Path(__file__).resolve().parents[1] / "evals" / "skills_routing_golden.jsonl"
+SEED_PATH: Path = Path(__file__).resolve().parents[2] / "seeds" / "harness-seed.json"
 MIN_TARGETED_RECALL: float = 0.70
+MIN_SKILLS_GOLDEN_RECALL: float = 0.90
 
 
 @pytest.mark.asyncio
@@ -76,3 +79,74 @@ def test_hook_payload_trimming_drops_bloated_fields() -> None:
     assert compact["result"].endswith("...[truncated]")
     assert compact["toolCall"]["args"]["Path"] == "/tmp/a.py"
     assert compact["toolCall"]["args"]["Content"].endswith("...[truncated]")
+
+
+def test_all_seed_skills_non_empty_with_keywords() -> None:
+    """Проверяет, что в `seeds/harness-seed.json` нет пустых заглушек и все семантические скиллы имеют SEO-ключи."""
+    data = json.loads(SEED_PATH.read_text(encoding="utf-8"))
+    components = data["components"]
+    empty_slugs = [c["slug"] for c in components if not (c.get("content") or "").strip()]
+    assert not empty_slugs, f"Empty harness components found: {empty_slugs}"
+
+    disabled_skills = [
+        c["slug"]
+        for c in components
+        if c.get("component_type") == "skill" and c.get("status") != "composed"
+    ]
+    assert not disabled_skills, f"Skills must have status='composed': {disabled_skills}"
+
+    missing_kw = [
+        c["slug"]
+        for c in components
+        if c.get("component_type") == "skill"
+        and c.get("metadata", {}).get("execution_mode") == "semantic"
+        and not c.get("metadata", {}).get("keywords")
+    ]
+    assert not missing_kw, f"Semantic skills missing keywords: {missing_kw}"
+
+
+@pytest.mark.asyncio
+async def test_skills_routing_golden_dataset_offline() -> None:
+    """Проверяет маршрутизацию всех 33 семантических скиллов, пограничных пар и кросс-стековой изоляции."""
+    assert GOLDEN_SKILLS_PATH.is_file(), f"Missing skills golden dataset: {GOLDEN_SKILLS_PATH}"
+    items = [
+        json.loads(line)
+        for line in GOLDEN_SKILLS_PATH.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    assert len(items) >= 40
+
+    forbidden_hits: list[str] = []
+    empty_leaks: list[str] = []
+    misses: list[str] = []
+    targeted_total = 0
+
+    for item in items:
+        res = await select_dynamic_components_for_prompt(
+            prompt=str(item["prompt"]),
+            stack_tags=list(item["stack_tags"]),
+            db=None,
+        )
+        matched_skills = {s.slug for s in res.skills}
+        matched_all = matched_skills | {r.slug for r in res.rules}
+
+        forbidden = set(item.get("forbidden_skills") or ())
+        if matched_skills & forbidden:
+            forbidden_hits.append(f"{item['id']}: leaked {sorted(matched_skills & forbidden)}")
+
+        if item.get("expected_empty") and matched_all:
+            empty_leaks.append(f"{item['id']}: leaked {sorted(matched_all)}")
+
+        expected_any = set(item.get("expected_any") or ())
+        if expected_any:
+            targeted_total += 1
+            if not (matched_skills & expected_any):
+                misses.append(f"{item['id']}: expected {sorted(expected_any)}, got {sorted(matched_skills)}")
+
+    assert not forbidden_hits, f"Forbidden skill leaks: {forbidden_hits}"
+    assert not empty_leaks, f"Empty-prompt leaks: {empty_leaks}"
+    recall = (targeted_total - len(misses)) / max(1, targeted_total)
+    assert recall >= MIN_SKILLS_GOLDEN_RECALL, (
+        f"Skills golden recall {recall:.2%} ({targeted_total - len(misses)}/{targeted_total}) "
+        f"< {MIN_SKILLS_GOLDEN_RECALL:.0%}. Misses: {misses}"
+    )

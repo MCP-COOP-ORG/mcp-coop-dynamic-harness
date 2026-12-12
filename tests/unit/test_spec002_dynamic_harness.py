@@ -165,9 +165,9 @@ async def test_contour1_minimal_bootstrap_and_progressive_disclosure() -> None:
     assert seeds_by_slug["typescript"].has_content is True
     assert seeds_by_slug["typescript"].status == ComponentStatus.COMPOSED
     assert seeds_by_slug["nodejs"].has_content is True
-    assert seeds_by_slug["java"].has_content is False
-    assert seeds_by_slug["java"].status == ComponentStatus.DISABLED
-    assert seeds_by_slug["java"].metadata.get("is_empty_stub") is True
+    assert seeds_by_slug["java"].has_content is True
+    assert seeds_by_slug["java"].status == ComponentStatus.COMPOSED
+    assert not seeds_by_slug["java"].metadata.get("is_empty_stub")
 
     compiler = HarnessCompiler()
     bundle = await compiler.build_canonical_bundle(stack_tags=["bun", "python", "typescript", "java"])
@@ -479,8 +479,8 @@ async def test_contour4_consolidator_and_fastapi_sync_endpoints() -> None:
         assert comp_by_slug["typescript"]["has_content"] is True
         assert comp_by_slug["typescript"]["is_empty_stub"] is False
         assert "detectors" in comp_by_slug["typescript"]
-        assert comp_by_slug["java"]["has_content"] is False
-        assert comp_by_slug["java"]["is_empty_stub"] is True
+        assert comp_by_slug["java"]["has_content"] is True
+        assert comp_by_slug["java"]["is_empty_stub"] is False
 
 
 @pytest.mark.asyncio
