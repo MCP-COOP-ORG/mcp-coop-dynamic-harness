@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from typing import Any
 
@@ -95,6 +96,49 @@ def resolve_hook_dialect(
     return resolved_agent, dialect_map[resolved_agent]
 
 
+SHELL_TOOL_NAMES: frozenset[str] = frozenset({"run_command", "bash", "shell", "exec_command"})
+NONZERO_EXIT_PATTERN: re.Pattern[str] = re.compile(
+    r"Command exited with code\s+([1-9]\d*)",
+    re.IGNORECASE,
+)
+MAX_EXTRACTED_SHELL_ERROR_CHARS: int = 600
+
+
+def _extract_shell_result_error(tool_name: str, raw_result: Any) -> str | None:
+    """Извлекает диагностику ненулевого exit code из `result` терминальных инструментов."""
+    if not tool_name or tool_name.strip().lower() not in SHELL_TOOL_NAMES or raw_result is None:
+        return None
+
+    exit_code: int | None = None
+    if isinstance(raw_result, Mapping):
+        raw_code = raw_result.get("exitCode") if raw_result.get("exitCode") is not None else raw_result.get("exit_code")
+        if isinstance(raw_code, int) and not isinstance(raw_code, bool) and raw_code != 0:
+            exit_code = raw_code
+        text_parts = [
+            str(raw_result.get(k) or "").strip()
+            for k in ("stderr", "output", "stdout", "text", "content")
+            if raw_result.get(k)
+        ]
+        result_text = "\n".join(text_parts) if text_parts else str(raw_result)
+    else:
+        result_text = str(raw_result)
+
+    if exit_code is None:
+        match = NONZERO_EXIT_PATTERN.search(result_text)
+        if not match:
+            return None
+        exit_code = int(match.group(1))
+
+    lines = [ln.strip() for ln in result_text.splitlines() if ln.strip()]
+    diag_lines = [
+        ln for ln in lines
+        if any(tok in ln.lower() for tok in ("error:", "failed", "failure", "assertion", "exception", "warning:", "fatal:"))
+    ]
+    tail = diag_lines[-6:] if diag_lines else lines[-6:]
+    summary = f"Command exited with code {exit_code}: " + " | ".join(tail)
+    return summary[:MAX_EXTRACTED_SHELL_ERROR_CHARS]
+
+
 def normalize_hook_payload(
     event_type: HookEventType,
     raw_payload: Mapping[str, Any],
@@ -170,6 +214,8 @@ def normalize_hook_payload(
 
     raw_err = raw_payload.get("error")
     err_str: str | None = str(raw_err).strip() if raw_err is not None and str(raw_err).strip() else None
+    if err_str is None and event_type == HookEventType.POST_TOOL_USE:
+        err_str = _extract_shell_result_error(tool_name, raw_payload.get("result"))
 
     transcript_path_raw = raw_payload.get("transcriptPath") or raw_payload.get("transcript_path")
     transcript_path = str(transcript_path_raw).strip() if transcript_path_raw else None

@@ -248,14 +248,53 @@ async def test_contour1_minimal_bootstrap_and_progressive_disclosure() -> None:
     by_slug = {s.slug: s for s in rag_res.skills}
     assert "java" not in by_slug
     assert by_slug[STEWARD_SLUG].is_full_blueprint is True
-    assert by_slug["fastapi-pagination-skill"].is_full_blueprint is True
+    assert by_slug["fastapi-pagination-skill"].is_full_blueprint is False
 
     hint_text = rag_res.format_ephemeral_hint()
     assert hint_text is not None
     assert "[MCP-COOP Context Enriched]:" in hint_text
     assert "[Dynamic Harness Rules]:" in hint_text
     assert f"[Active Skill Blueprint: {STEWARD_SLUG}]:" in hint_text
-    assert "[Active Skill Blueprint: fastapi-pagination-skill]:" in hint_text
+    assert "[Available Skill Hint]: fastapi-pagination-skill" in hint_text
+    assert "# FastAPI Pagination" not in hint_text
+
+    # Короткие подтверждения не должны вызывать ложных впрысков
+    short_res = await select_dynamic_components_for_prompt(
+        prompt="да, давай",
+        stack_tags=["swift", "swiftui"],
+        db=fake_db,  # type: ignore[arg-type]
+    )
+    assert short_res.rules == ()
+    assert short_res.skills == ()
+
+    # Режим «Тонкий плагин-коннектор»: только plugin.json, mcp_config.json и hooks.json
+    thin_artifact = await compiler.compile_for_project(
+        agent_type=AgentType.ANTIGRAVITY,
+        stack_tags=["swift", "swiftui", "macos"],
+        profile_overrides={"thin_connector": True},
+    )
+    thin_paths = {f.relative_path for f in thin_artifact.files}
+    assert any(p.endswith("plugin.json") for p in thin_paths)
+    assert any(p.endswith("mcp_config.json") for p in thin_paths)
+    assert any(p.endswith("hooks.json") for p in thin_paths)
+    assert not any("/skills/" in p for p in thin_paths)
+    assert not any("/rules/" in p for p in thin_paths)
+
+    # Детекция ненулевого exit code в run_command для PostToolUse
+    from src.core.decision.hook_dialects import normalize_hook_payload
+    from src.core.enums import HookEventType
+
+    shell_fail = normalize_hook_payload(
+        HookEventType.POST_TOOL_USE,
+        {
+            "conversationId": "conv-shell-1",
+            "toolCall": {"name": "run_command", "args": {"CommandLine": "swift test"}},
+            "result": "Command exited with code 1.\nerror: cannot find 'Foo' in scope",
+        },
+    )
+    assert shell_fail.error is not None
+    assert "Command exited with code 1" in shell_fail.error
+    assert "cannot find 'Foo'" in shell_fail.error
 
 
 @pytest.mark.asyncio

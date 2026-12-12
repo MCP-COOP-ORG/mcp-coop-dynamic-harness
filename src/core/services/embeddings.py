@@ -446,9 +446,11 @@ class EmbeddingClient:
             if current_model:
                 self._indexed_model = current_model
 
+            from src.core.harness.seed import format_component_seo_document
+
             comp_rows = await db.pool.fetch(
                 """
-                SELECT slug, title, description, content
+                SELECT slug, title, description, stack_tags, metadata
                 FROM harness_components
                 WHERE embedding IS NULL AND content <> ''
                 ORDER BY score DESC, slug ASC
@@ -459,7 +461,13 @@ class EmbeddingClient:
             for row in comp_rows:
                 if not self.is_configured:
                     break
-                text_body = f"{row['title']}\n{row['description']}\n{row['content'][:2000]}"
+                text_body = format_component_seo_document(
+                    title=str(row["title"]),
+                    stack_tags=list(row["stack_tags"] or ()),
+                    metadata=row["metadata"],
+                    slug=str(row["slug"]),
+                    description=str(row["description"] or ""),
+                )
                 vec = await self.embed_text(
                     text_body,
                     task_type=EmbeddingTaskType.RETRIEVAL_DOCUMENT,

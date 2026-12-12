@@ -56,6 +56,7 @@ from src.core.enums import (
     VerdictAction,
 )
 from src.core.harness import DynamicPromptRAGResult, HarnessCompiler
+from src.core.harness.dynamic_rag import increment_components_usage
 from src.core.harness.seed import load_prompts_config
 from src.core.services import EmbeddingClient
 from src.core.telemetry import build_and_log_hook_telemetry
@@ -311,10 +312,17 @@ async def hook_pre_tool_use(
     )
 
     if is_plan_write:
+        raw_edits = hook_in.tool_args.get("Edits") or hook_in.tool_args.get("edits")
+        edits_text = (
+            "\n".join(str(item.get("Replacement") or item.get("replacement") or "") for item in raw_edits if isinstance(item, dict))
+            if isinstance(raw_edits, list)
+            else ""
+        )
         plan_content = str(
             hook_in.tool_args.get("Content")
             or hook_in.tool_args.get("Replacement")
             or hook_in.tool_args.get("content")
+            or edits_text
             or ""
         )
         dec_req = DecisionRequest(
@@ -649,6 +657,8 @@ async def hook_pre_invocation(
                 dynamic_hint = filtered_rag.format_ephemeral_hint()
                 if dynamic_hint:
                     hints.append(dynamic_hint)
+                    newly_injected_slugs = [r.slug for r in new_rules] + [s.slug for s in new_skills]
+                    await increment_components_usage(db, newly_injected_slugs)
                     if redis_store is not None and redis_store.is_connected:
                         updated_slugs = sorted(
                             already_injected_slugs

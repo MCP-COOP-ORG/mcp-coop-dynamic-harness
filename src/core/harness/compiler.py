@@ -172,6 +172,7 @@ class ProjectHarnessOverrides(BaseModel):
     enabled_components: tuple[str, ...] = ()
     disabled_components: tuple[str, ...] = ()
     disabled_hooks: tuple[HookEventType, ...] = ()
+    thin_connector: bool = False
 
     @field_validator(
         "extra_tags",
@@ -247,12 +248,19 @@ class ProjectHarnessOverrides(BaseModel):
                 continue
 
         ordered_hooks = tuple(event for event in HookEventType if event in parsed_hooks)
+        thin_connector = False
+        for src in top_sources:
+            raw_thin = src.get("thin_connector") if "thin_connector" in src else src.get("thinConnector")
+            if isinstance(raw_thin, bool):
+                thin_connector = raw_thin
+                break
         return cls(
             extra_tags=extra_tags,
             excluded_tags=excluded_tags,
             enabled_components=enabled_components,
             disabled_components=disabled_components,
             disabled_hooks=ordered_hooks,
+            thin_connector=thin_connector,
         )
 
 
@@ -944,34 +952,40 @@ class HarnessCompiler:
     ) -> RenderedHarnessArtifact:
         """Рендерит вендоронезависимый `CanonicalHarnessBundle` в набор файлов под конкретного агента."""
         agent_overrides = profile_overrides if isinstance(profile_overrides, Mapping) else None
+        parsed_overrides = (
+            profile_overrides
+            if isinstance(profile_overrides, ProjectHarnessOverrides)
+            else ProjectHarnessOverrides.from_mapping(profile_overrides)
+        )
         profile = get_agent_profile(agent_type, agent_overrides)
         files: list[RenderedFile] = []
 
         if profile.plugin_manifest is not None:
             files.append(self._render_plugin_manifest(profile.plugin_manifest))
 
-        files.append(self._render_rules_file(profile.rules, bundle.rules_markdown))
+        if not parsed_overrides.thin_connector:
+            files.append(self._render_rules_file(profile.rules, bundle.rules_markdown))
 
-        for skill in bundle.skills:
-            skill_path = profile.skills.resolve_skill_path(skill.slug)
-            files.append(
-                RenderedFile(
-                    relative_path=skill_path,
-                    content=skill.render_skill_md(),
-                    write_strategy=profile.skills.write_strategy,
-                    description=f"Skill definition: {skill.title}",
-                )
-            )
-            skill_dir = profile.skills.directory_template.format(slug=skill.slug).rstrip("/")
-            for script_name, script_content in sorted(skill.scripts.items()):
+            for skill in bundle.skills:
+                skill_path = profile.skills.resolve_skill_path(skill.slug)
                 files.append(
                     RenderedFile(
-                        relative_path=f"{skill_dir}/{profile.skills.scripts_subdir}/{script_name}",
-                        content=script_content,
+                        relative_path=skill_path,
+                        content=skill.render_skill_md(),
                         write_strategy=profile.skills.write_strategy,
-                        description=f"Companion script {script_name} for skill {skill.slug}",
+                        description=f"Skill definition: {skill.title}",
                     )
                 )
+                skill_dir = profile.skills.directory_template.format(slug=skill.slug).rstrip("/")
+                for script_name, script_content in sorted(skill.scripts.items()):
+                    files.append(
+                        RenderedFile(
+                            relative_path=f"{skill_dir}/{profile.skills.scripts_subdir}/{script_name}",
+                            content=script_content,
+                            write_strategy=profile.skills.write_strategy,
+                            description=f"Companion script {script_name} for skill {skill.slug}",
+                        )
+                    )
 
         files.append(self._render_mcp_file(profile, bundle.mcp_url))
         files.append(self._render_hooks_file(profile, bundle.hook_events))

@@ -83,7 +83,14 @@ ON CONFLICT (slug) DO UPDATE SET
     content = EXCLUDED.content,
     content_hash = EXCLUDED.content_hash,
     metadata = EXCLUDED.metadata,
-    status = EXCLUDED.status
+    status = EXCLUDED.status,
+    embedding = CASE
+        WHEN harness_components.title IS DISTINCT FROM EXCLUDED.title
+          OR harness_components.stack_tags IS DISTINCT FROM EXCLUDED.stack_tags
+          OR harness_components.metadata->'keywords' IS DISTINCT FROM EXCLUDED.metadata->'keywords'
+        THEN NULL
+        ELSE harness_components.embedding
+    END
 """
 
 _CACHED_HARNESS_SEED_PAYLOAD: dict[str, Any] | None = None
@@ -161,6 +168,64 @@ def compute_component_content_hash(content: str) -> str:
     """Вычисляет детерминированный SHA-256 дайджест контента с нормализацией LF и краевых пробелов."""
     normalized = content.replace("\r\n", "\n").strip()
     return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+
+
+def extract_component_keywords(metadata: Mapping[str, Any] | str | None) -> tuple[str, ...]:
+    """Извлекает нормализованный список билингвальных SEO-ключевых слов из `metadata.keywords`."""
+    parsed: Mapping[str, Any]
+    if isinstance(metadata, Mapping):
+        parsed = metadata
+    elif isinstance(metadata, str) and metadata.strip():
+        try:
+            loaded = json.loads(metadata)
+            parsed = loaded if isinstance(loaded, Mapping) else {}
+        except ValueError:
+            parsed = {}
+    else:
+        parsed = {}
+
+    raw_kw = parsed.get("keywords")
+    if isinstance(raw_kw, str):
+        items = [part.strip() for part in raw_kw.split(",") if part.strip()]
+    elif isinstance(raw_kw, Sequence):
+        items = [str(item).strip() for item in raw_kw if str(item).strip()]
+    else:
+        items = []
+
+    seen: set[str] = set()
+    unique: list[str] = []
+    for item in items:
+        key = item.lower()
+        if key not in seen:
+            seen.add(key)
+            unique.append(item)
+    return tuple(unique)
+
+
+def format_component_seo_document(
+    title: str,
+    stack_tags: Sequence[str],
+    metadata: Mapping[str, Any] | str | None = None,
+    *,
+    slug: str = "",
+    description: str = "",
+) -> str:
+    """Формирует концентрированный SEO-документ компонента для `EmbeddingClient` (SPEC-005).
+
+    Исключает длинное тело `content`, чтобы избежать Vector Dilution; при наличии `metadata.keywords`
+    строит паспорт строго из `title + stack_tags + keywords`.
+    """
+    clean_title = title.strip() or slug.strip()
+    clean_tags = [str(t).strip() for t in stack_tags if str(t).strip()]
+    keywords = extract_component_keywords(metadata)
+    parts: list[str] = [clean_title]
+    if clean_tags:
+        parts.append(f"tags: {', '.join(clean_tags)}")
+    if keywords:
+        parts.append(f"keywords: {', '.join(keywords)}")
+    elif description.strip():
+        parts.append(description.strip())
+    return " | ".join(parts)
 
 
 class HarnessComponentSeed(BaseModel):
@@ -380,7 +445,9 @@ __all__ = [
     "SHELL_TOOL_MATCHER",
     "HarnessComponentSeed",
     "compute_component_content_hash",
+    "extract_component_keywords",
     "filter_seed_components",
+    "format_component_seo_document",
     "load_harness_seed_payload",
     "load_prompts_config",
     "resolve_seed_components_with_overrides",
