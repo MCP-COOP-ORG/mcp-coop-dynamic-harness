@@ -1,0 +1,64 @@
+{
+  "captured_at": "2026-12-12T08:21:28.006478+00:00",
+  "db_size_mb": 2205.01,
+  "counts": {
+    "hook_events": 78154,
+    "unique_sessions": 177,
+    "session_compactions": 117,
+    "compaction_sessions": 53,
+    "context_nodes": 127,
+    "harness_components": 47,
+    "memories": 6
+  },
+  "tables": [
+    {
+      "table": "hook_events",
+      "size": "2174 MB",
+      "bytes": 2279735296
+    },
+    {
+      "table": "session_compactions",
+      "size": "12 MB",
+      "bytes": 12861440
+    },
+    {
+      "table": "project_context_nodes",
+      "size": "8544 kB",
+      "bytes": 8749056
+    },
+    {
+      "table": "harness_components",
+      "size": "1104 kB",
+      "bytes": 1130496
+    },
+    {
+      "table": "projects",
+      "size": "200 kB",
+      "bytes": 204800
+    },
+    {
+      "table": "memories",
+      "size": "120 kB",
+      "bytes": 122880
+    },
+    {
+      "table": "decision_providers",
+      "size": "48 kB",
+      "bytes": 49152
+    }
+  ],
+  "golden_evals": {
+    "rag_routing_total": 199,
+    "rag_routing_by_category": {
+      "short_confirm": 5,
+      "commit": 25,
+      "review": 25,
+      "plan": 27,
+      "swiftui": 12,
+      "macos": 3,
+      "swift": 27,
+      "general": 75
+    },
+    "error_recovery_pairs": 88
+  }
+}

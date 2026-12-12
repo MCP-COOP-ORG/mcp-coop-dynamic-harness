@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from pathlib import Path
@@ -241,6 +242,19 @@ async def hook_session_start(
     sys_parts: list[str] = [
         SESSION_START_BANNER_TEMPLATE.format(stack_tags=list(stack_tags))
     ]
+    if db is not None and db.is_connected and redis_store is not None and redis_store.is_connected:
+        try:
+            from src.core.services.maintenance import HarnessMaintenanceService
+
+            maint = HarnessMaintenanceService(db=db, redis=redis_store)
+            banner = await maint.consume_pending_ai_digest_banner()
+            if banner:
+                sys_parts.append(banner)
+            elif await maint.is_maintenance_due():
+                asyncio.create_task(maint.run_deterministic_maintenance())
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("SessionStart maintenance check skipped: %s", exc)
+
     script_res = await dispatcher.execute_hook_scripts(
         hook_in,
         stack_tags,

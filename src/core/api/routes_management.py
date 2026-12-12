@@ -355,9 +355,42 @@ async def evaluate_decision(
     return await engine.evaluate(payload)
 
 
+@management_router.get("/api/maintenance/status", tags=["maintenance"])
+async def get_maintenance_status(request: Request) -> dict[str, Any]:
+    """Возвращает статус 7-дневного цикла компрессии БД и недельный дайджест для ИИ-дистилляции."""
+    from src.core.services.maintenance import HarnessMaintenanceService
+
+    db: PostgresDatabase | None = getattr(request.app.state, "db", None)
+    redis_store: RedisSessionStore | None = getattr(request.app.state, "redis", None)
+    service = HarnessMaintenanceService(db=db, redis=redis_store)
+    return await service.get_status()
+
+
+@management_router.post("/api/maintenance/run", tags=["maintenance"])
+async def run_maintenance_now(
+    request: Request,
+    retention_days: int = 7,
+    deduplicate_compactions: bool = True,
+    vacuum_full: bool = False,
+) -> dict[str, Any]:
+    """Запускает детерминированную фазу компрессии (`hook_events`, `/compact`, `VACUUM`) и сбор дайджеста."""
+    from src.core.services.maintenance import HarnessMaintenanceService
+
+    db: PostgresDatabase | None = getattr(request.app.state, "db", None)
+    redis_store: RedisSessionStore | None = getattr(request.app.state, "redis", None)
+    service = HarnessMaintenanceService(db=db, redis=redis_store, retention_days=retention_days)
+    report = await service.run_deterministic_maintenance(
+        retention_days=retention_days,
+        deduplicate_compactions=deduplicate_compactions,
+        vacuum_full=vacuum_full,
+    )
+    return {"status": "ok", "report": report.model_dump(mode="json")}
+
+
 __all__ = [
     "delete_provider",
     "evaluate_decision",
+    "get_maintenance_status",
     "heal_project_context",
     "health_check",
     "list_harness_components",
@@ -366,5 +399,6 @@ __all__ = [
     "patch_harness_component",
     "patch_provider",
     "register_project",
+    "run_maintenance_now",
     "upsert_provider",
 ]

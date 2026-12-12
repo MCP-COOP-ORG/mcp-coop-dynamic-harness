@@ -353,6 +353,39 @@ async def _resolve_project_stack_tags(
     return stack_tags
 
 
+DROP_LOGGED_PAYLOAD_KEYS: frozenset[str] = frozenset({"transcript_tail", "context_index_md"})
+MAX_LOGGED_FIELD_CHARS: int = 1500
+MAX_LOGGED_PROMPT_CHARS: int = 1200
+
+
+def _sanitize_hook_payload_for_storage(raw_payload: dict[str, Any]) -> dict[str, Any]:
+    """Удаляет тяжёлые дубли (`transcript_tail`, `context_index_md`) и обрезает длинные поля перед записью в `hook_events`."""
+    sanitized: dict[str, Any] = {}
+    for key, val in raw_payload.items():
+        if key in DROP_LOGGED_PAYLOAD_KEYS:
+            continue
+        if key in ("lastUserInput", "prompt", "user_prompt") and isinstance(val, str):
+            sanitized[key] = val[:MAX_LOGGED_PROMPT_CHARS]
+        elif isinstance(val, str) and len(val) > MAX_LOGGED_FIELD_CHARS:
+            sanitized[key] = val[:MAX_LOGGED_FIELD_CHARS] + "...[truncated]"
+        elif isinstance(val, dict):
+            compact_dict: dict[str, Any] = {}
+            for sub_k, sub_v in val.items():
+                if isinstance(sub_v, str) and len(sub_v) > MAX_LOGGED_FIELD_CHARS:
+                    compact_dict[sub_k] = sub_v[:MAX_LOGGED_FIELD_CHARS] + "...[truncated]"
+                elif isinstance(sub_v, dict):
+                    compact_dict[sub_k] = {
+                        k2: (v2[:MAX_LOGGED_FIELD_CHARS] + "...[truncated]" if isinstance(v2, str) and len(v2) > MAX_LOGGED_FIELD_CHARS else v2)
+                        for k2, v2 in sub_v.items()
+                    }
+                else:
+                    compact_dict[sub_k] = sub_v
+            sanitized[key] = compact_dict
+        else:
+            sanitized[key] = val
+    return sanitized
+
+
 async def _log_hook_event(
     db: PostgresDatabase | None,
     hook_input: CanonicalHookInput,
@@ -367,6 +400,7 @@ async def _log_hook_event(
         if telemetry is not None
         else decision_payload
     )
+    compact_payload = _sanitize_hook_payload_for_storage(hook_input.raw_payload)
     try:
         await db.pool.execute(
             """
@@ -377,7 +411,7 @@ async def _log_hook_event(
             hook_input.workspace_path or None,
             hook_input.event_type.value,
             hook_input.tool_name or None,
-            json.dumps(hook_input.raw_payload, ensure_ascii=False),
+            json.dumps(compact_payload, ensure_ascii=False),
             json.dumps(persisted_decision, ensure_ascii=False),
         )
     except Exception as exc:  # noqa: BLE001
