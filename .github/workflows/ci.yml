@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-and-lint:
+    name: test-and-lint
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Run Ruff linter
+        run: ruff check src/core/ tests/
+
+      - name: Run Pyright type checker
+        run: pyright src/core/
+
+      - name: Run Pytest (unit + golden evals)
+        run: pytest -q
+
+      - name: Validate Context Graph & Thin Plugin invariants
+        run: |
+          diff -rq plugins/mcp-coop .agents/plugins/mcp-coop
+          python -c "
+          import json
+          from pathlib import Path
+          from src.core.graph import ContextGraphService
+          from src.core.enums import MCPToolName
+
+          report = ContextGraphService(Path.cwd()).validate()
+          assert report.is_valid, f'Invalid .context graph: {report}'
+
+          max_len = max(len(f'mcp_mcp-coop_harness_{t.value}') for t in MCPToolName)
+          assert max_len <= 60, f'MCP tool name exceeds 60 chars: {max_len}'
+
+          for p in ['seeds/harness-seed.json', 'plugins/mcp-coop/plugin.json', 'plugins/mcp-coop/mcp_config.json']:
+              json.loads(Path(p).read_text(encoding='utf-8'))
+
+          print(f'OK: graph={report.node_count} nodes / {report.edge_count} edges, max_tool_len={max_len}')
+          "

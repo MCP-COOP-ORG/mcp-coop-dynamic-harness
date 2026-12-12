@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -87,7 +87,7 @@ class HarnessMaintenanceService:
             if not raw:
                 return None
             parsed = datetime.fromisoformat(str(raw))
-            return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+            return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
         except Exception as exc:  # noqa: BLE001
             logger.debug("Failed to read maintenance last_run_at: %s", exc)
             return None
@@ -97,7 +97,7 @@ class HarnessMaintenanceService:
         last_run = await self.get_last_run_at()
         if last_run is None:
             return True
-        return datetime.now(timezone.utc) - last_run >= timedelta(days=self._interval_days)
+        return datetime.now(UTC) - last_run >= timedelta(days=self._interval_days)
 
     async def _get_db_size_mb(self) -> float:
         if self._db is None or not self._db.is_connected:
@@ -111,7 +111,7 @@ class HarnessMaintenanceService:
     async def collect_weekly_digest(self, *, lookback_days: int | None = None) -> MaintenanceDigest:
         """Детерминированно собирает компактный дайджест ошибок и промптов за последние N дней."""
         days = max(1, lookback_days or self._interval_days)
-        now_iso = datetime.now(timezone.utc).isoformat()
+        now_iso = datetime.now(UTC).isoformat()
         if self._db is None or not self._db.is_connected:
             return MaintenanceDigest(generated_at=now_iso, lookback_days=days)
 
@@ -196,7 +196,7 @@ class HarnessMaintenanceService:
         vacuum_full: bool = False,
     ) -> MaintenanceRunReport:
         """Выполняет детерминированную 7-дневную отсечку: дайджест -> дедуп /compact -> чистка логов -> VACUUM."""
-        now_iso = datetime.now(timezone.utc).isoformat()
+        now_iso = datetime.now(UTC).isoformat()
         ret_days = max(1, retention_days if retention_days is not None else self._retention_days)
         if self._db is None or not self._db.is_connected:
             return MaintenanceRunReport(executed_at=now_iso)

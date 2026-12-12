@@ -7,8 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from src.core.main import create_app as _create_app  # noqa: F401
 from src.core.harness.dynamic_rag import select_dynamic_components_for_prompt
+from src.core.main import create_app as _create_app  # noqa: F401
 
 GOLDEN_RAG_PATH: Path = Path(__file__).resolve().parents[1] / "evals" / "rag_routing_golden.jsonl"
 GOLDEN_SKILLS_PATH: Path = Path(__file__).resolve().parents[1] / "evals" / "skills_routing_golden.jsonl"
