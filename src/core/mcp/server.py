@@ -12,26 +12,41 @@
 from __future__ import annotations
 
 import logging
+import time
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from typing import Annotated, Any
 
 from fastapi import FastAPI
+from mcp.server.apps import Apps
 from mcp.server.extension import Extension
-from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.streamable_http_manager import StreamableHTTPASGIApp
 from mcp.server.transport_security import TransportSecuritySettings
-from mcp.types import ToolAnnotations
+from mcp.types import CallToolResult, InputRequiredResult, TextContent, ToolAnnotations
 from pydantic import Field
 from starlette.routing import Route
 
 from src.core import __version__
 from src.core.config import CoreSettings, get_settings
-from src.core.enums import ContextEntityStatus, MCPToolName, ScopeType
+from src.core.enums import ComponentType, ContextEntityStatus, MCPToolName, ScopeType
 from src.core.graph.context_graph import DEFAULT_SUBGRAPH_DEPTH
 from src.core.harness.compiler import MCP_HTTP_PATH
+from src.core.mcp.apps import (
+    TOOL_CONTEXT_GRAPH_ENTRYPOINTS,
+    TOOL_STATUS_ENTRYPOINTS,
+    UI_CONTEXT_GRAPH_URI,
+    UI_STATUS_URI,
+    build_mcp_apps_extension,
+    serialize_tool_json,
+)
+from src.core.mcp.elicitation import (
+    CONFIRMATION_STATUS_CANCELLED,
+    resolve_harness_confirmation,
+)
 from src.core.mcp.prompts import register_mcp_prompts
 from src.core.mcp.resources import register_mcp_resources
+from src.core.mcp.tasks import TaskManager, TasksExtension
 from src.core.mcp.tools import (
     DEFAULT_PROJECT_SLUG,
     DEFAULT_SEARCH_MEMORY_LIMIT,
@@ -163,8 +178,129 @@ TOOL_DESCRIPTIONS: dict[MCPToolName, str] = {
 }
 
 
+def _make_json_tool_result(payload: dict[str, Any]) -> CallToolResult:
+    """Упаковывает словарь результата в `CallToolResult` с `content` и `structuredContent`."""
+    return CallToolResult(
+        content=[TextContent(type="text", text=serialize_tool_json(payload))],
+        structured_content=payload,
+    )
+
+
+async def _execute_harness_write_with_elicitation(
+    *,
+    service: CoopMCPToolService,
+    ctx: Context[Any, Any] | None,
+    tool_name: str,
+    component_type: str,
+    slug: str,
+    title: str,
+    description: str,
+    content: str,
+    scope: str,
+    stack_tags: list[str] | None,
+    metadata: dict[str, Any] | None,
+    project_id: str,
+    confirmed: bool,
+    telemetry_args: dict[str, Any],
+) -> CallToolResult | InputRequiredResult:
+    """Единый конвейер `Probe -> Elicitation -> Compose` для `coop_propose_harness_edit` и `coop_publish_skill`."""
+    start_t = time.perf_counter()
+    probe = await service.probe_harness_candidate(
+        component_type=component_type,
+        slug=slug,
+        title=title,
+        description=description,
+        content=content,
+        scope=scope,
+        stack_tags=stack_tags,
+        metadata=metadata,
+        project_id=project_id,
+    )
+    if not probe["probed_approved"]:
+        rejected = dict(probe["result"])
+        await service.record_tool_telemetry(
+            tool_name=tool_name,
+            project_id=project_id,
+            args_payload=telemetry_args,
+            result_payload=rejected,
+            start_t=start_t,
+            summary_note=f"status={rejected.get('status')} score={rejected.get('score')}",
+        )
+        return _make_json_tool_result(rejected)
+
+    prepared = probe["prepared"]
+    decision = await resolve_harness_confirmation(
+        ctx=ctx,
+        slug=str(prepared["slug"]),
+        component_type=str(prepared["component_type"]),
+        title=str(prepared["title"]),
+        scope=str(prepared["scope"]),
+        stack_tags=list(prepared["stack_tags"]),
+        probe_score=float(prepared["score"]),
+        probe_reason=str(prepared["reason"]),
+        confirmed=confirmed,
+    )
+    if decision.input_required is not None:
+        return decision.input_required
+
+    if decision.cancelled:
+        cancelled_payload: dict[str, Any] = {
+            "status": CONFIRMATION_STATUS_CANCELLED,
+            "persisted": False,
+            "probed": True,
+            "slug": str(prepared["slug"]),
+            "component_type": str(prepared["component_type"]),
+            "score": round(float(prepared["score"]), 3),
+        }
+        await service.record_tool_telemetry(
+            tool_name=tool_name,
+            project_id=project_id,
+            tenant_id=str(prepared["tenant_id"]),
+            args_payload=telemetry_args,
+            result_payload=cancelled_payload,
+            start_t=start_t,
+            summary_note=f"status={CONFIRMATION_STATUS_CANCELLED}",
+        )
+        return _make_json_tool_result(cancelled_payload)
+
+    if decision.fallback_payload is not None:
+        await service.record_tool_telemetry(
+            tool_name=tool_name,
+            project_id=project_id,
+            tenant_id=str(prepared["tenant_id"]),
+            args_payload=telemetry_args,
+            result_payload=decision.fallback_payload,
+            start_t=start_t,
+            summary_note=f"status={decision.fallback_payload.get('status')}",
+        )
+        return _make_json_tool_result(decision.fallback_payload)
+
+    if not decision.approved:
+        unapproved_payload: dict[str, Any] = {
+            "status": CONFIRMATION_STATUS_CANCELLED,
+            "persisted": False,
+            "probed": True,
+            "slug": str(prepared["slug"]),
+            "component_type": str(prepared["component_type"]),
+            "score": round(float(prepared["score"]), 3),
+        }
+        return _make_json_tool_result(unapproved_payload)
+
+    composed = await service.commit_propose_harness_edit(prepared)
+    await service.record_tool_telemetry(
+        tool_name=tool_name,
+        project_id=project_id,
+        tenant_id=str(prepared["tenant_id"]),
+        args_payload=telemetry_args,
+        result_payload=composed,
+        start_t=start_t,
+        summary_note=f"status={composed.get('status')} score={composed.get('score')}",
+    )
+    return _make_json_tool_result(composed)
+
+
 class CoopMCPGateway:
-    """Нативный транспортный адаптер `MCPServer` (`Streamable HTTP /mcp`) с 10 тулами, 4 ресурсами и 3 промптами."""
+    """Нативный транспортный адаптер `MCPServer` (`Streamable HTTP /mcp`) с расширениями Tasks, Elicitation и MCP Apps."""
 
     def __init__(
         self,
@@ -176,12 +312,24 @@ class CoopMCPGateway:
         self._app: FastAPI = app
         self._service: CoopMCPToolService = service
         self._extensions: Sequence[Extension] | None = extensions
+        self._task_manager: TaskManager = TaskManager(app)
+        self._apps: Apps = build_mcp_apps_extension()
         self._mcp_server: MCPServer = self._build_mcp_server(extensions=extensions)
 
     @property
     def mcp_server(self) -> MCPServer:
         """Возвращает нативный экземпляр `MCPServer` (`mcp>=2.3.0`)."""
         return self._mcp_server
+
+    @property
+    def task_manager(self) -> TaskManager:
+        """Возвращает менеджер асинхронных MCP-задач."""
+        return self._task_manager
+
+    @property
+    def apps(self) -> Apps:
+        """Возвращает расширение `Apps` (`io.modelcontextprotocol/ui`)."""
+        return self._apps
 
     @property
     def has_native_fastmcp(self) -> bool:
@@ -204,19 +352,80 @@ class CoopMCPGateway:
             )
         return TransportSecuritySettings(enable_dns_rebinding_protection=False)
 
+    def _register_ui_tools_on_apps(self) -> None:
+        """Регистрирует 2 UI-инструмента исключительно через `@self._apps.tool(...)` до инициализации `MCPServer`."""
+        service = self._service
+
+        status_ann = TOOL_ANNOTATIONS[MCPToolName.GET_FACTORY_STATUS]
+        graph_ann = TOOL_ANNOTATIONS[MCPToolName.QUERY_CONTEXT_GRAPH]
+
+        @self._apps.tool(
+            resource_uri=UI_STATUS_URI,
+            meta=TOOL_STATUS_ENTRYPOINTS,
+            name=MCPToolName.GET_FACTORY_STATUS.value,
+            title=str(status_ann.get("title") or MCPToolName.GET_FACTORY_STATUS.value),
+            description=TOOL_DESCRIPTIONS[MCPToolName.GET_FACTORY_STATUS],
+            annotations=ToolAnnotations.model_validate(status_ann),
+        )
+        async def coop_get_factory_status(
+            project_id: Annotated[
+                str,
+                Field(description="Optional logical project slug to include cloud Context Graph validation in the status report."),
+            ] = "",
+        ) -> CallToolResult:
+            data = await service.get_factory_status(project_id=project_id)
+            return _make_json_tool_result(data)
+
+        @self._apps.tool(
+            resource_uri=UI_CONTEXT_GRAPH_URI,
+            meta=TOOL_CONTEXT_GRAPH_ENTRYPOINTS,
+            name=MCPToolName.QUERY_CONTEXT_GRAPH.value,
+            title=str(graph_ann.get("title") or MCPToolName.QUERY_CONTEXT_GRAPH.value),
+            description=TOOL_DESCRIPTIONS[MCPToolName.QUERY_CONTEXT_GRAPH],
+            annotations=ToolAnnotations.model_validate(graph_ann),
+        )
+        async def coop_query_context_graph(
+            project_id: Annotated[
+                str,
+                Field(description="Optional logical project slug stored in cloud Context Graph; empty returns all tenant nodes."),
+            ] = "",
+            node_id: Annotated[
+                str,
+                Field(description="Optional target node ID (e.g. 'mod-python-core') to center the subgraph query; empty returns the full graph."),
+            ] = "",
+            depth: Annotated[
+                int,
+                Field(description="Neighborhood traversal depth around node_id."),
+            ] = DEFAULT_SUBGRAPH_DEPTH,
+        ) -> CallToolResult:
+            data = await service.query_context_graph(
+                project_id=project_id,
+                node_id=node_id,
+                depth=depth,
+            )
+            return _make_json_tool_result(data)
+
     def _build_mcp_server(
         self,
         *,
         extensions: Sequence[Extension] | None = None,
     ) -> MCPServer:
-        """Создаёт `MCPServer`, регистрирует 10 тулов, 4 ресурса, 3 промпта и `session_manager`."""
+        """Создаёт `MCPServer`, подключает `Apps` и `TasksExtension`, регистрирует тулы, ресурсы и промпты."""
         settings: CoreSettings = getattr(self._app.state, "settings", None) or get_settings()
+        self._register_ui_tools_on_apps()
+
+        tasks_ext = TasksExtension(
+            self._task_manager,
+            default_tenant_id=settings.default_tenant_id,
+        )
+        effective_extensions: list[Extension] = [self._apps, tasks_ext, *(extensions or ())]
+
         mcp_server = MCPServer(
             name=MCP_SERVER_NAME,
             title=MCP_SERVER_TITLE,
             version=__version__,
             instructions=MCP_SERVER_INSTRUCTIONS,
-            extensions=extensions,
+            extensions=effective_extensions,
         )
 
         self._register_tools(mcp_server)
@@ -233,8 +442,9 @@ class CoopMCPGateway:
         return mcp_server
 
     def _register_tools(self, mcp_server: MCPServer) -> None:
-        """Регистрирует 10 облачных инструментов в `MCPServer` без `workspace_path` и `tenant_id` в схемах."""
+        """Регистрирует 8 не-UI облачных инструментов в `MCPServer` (UI-тулы уже добавлены через `Apps`)."""
         service = self._service
+        task_manager = self._task_manager
 
         async def coop_search_memory(
             query: Annotated[
@@ -330,6 +540,7 @@ class CoopMCPGateway:
                 str,
                 Field(description="Full Markdown body or executable script content of the component."),
             ],
+            ctx: Context[Any, Any],
             scope: Annotated[
                 str,
                 Field(description="Applicability scope ('global' or 'domain')."),
@@ -346,8 +557,15 @@ class CoopMCPGateway:
                 str,
                 Field(description="Optional logical project slug where the component was authored."),
             ] = "",
-        ) -> dict[str, Any]:
-            return await service.propose_harness_edit(
+            confirmed: Annotated[
+                bool,
+                Field(description="Set true to explicitly confirm persisting the probed Harness component."),
+            ] = False,
+        ) -> CallToolResult | InputRequiredResult:
+            return await _execute_harness_write_with_elicitation(
+                service=service,
+                ctx=ctx,
+                tool_name=MCPToolName.PROPOSE_HARNESS_EDIT.value,
                 component_type=component_type,
                 slug=slug,
                 title=title,
@@ -357,6 +575,16 @@ class CoopMCPGateway:
                 stack_tags=stack_tags,
                 metadata=metadata,
                 project_id=project_id,
+                confirmed=confirmed,
+                telemetry_args={
+                    "slug": slug,
+                    "component_type": component_type,
+                    "title": title,
+                    "scope": scope,
+                    "stack_tags": stack_tags or [],
+                    "project_id": project_id,
+                    "confirmed": confirmed,
+                },
             )
 
         async def coop_publish_skill(
@@ -372,6 +600,7 @@ class CoopMCPGateway:
                 str,
                 Field(description="Full Markdown instructions (SKILL.md body) for executing the skill."),
             ],
+            ctx: Context[Any, Any],
             stack_tags: Annotated[
                 list[str] | None,
                 Field(description="Technology stack tags associated with the skill."),
@@ -384,34 +613,33 @@ class CoopMCPGateway:
                 str,
                 Field(description="Optional logical project slug from which the skill is published."),
             ] = "",
-        ) -> dict[str, Any]:
-            return await service.publish_skill(
+            confirmed: Annotated[
+                bool,
+                Field(description="Set true to explicitly confirm persisting the probed skill."),
+            ] = False,
+        ) -> CallToolResult | InputRequiredResult:
+            inferred_scope = service.infer_skill_scope(stack_tags)
+            return await _execute_harness_write_with_elicitation(
+                service=service,
+                ctx=ctx,
+                tool_name=MCPToolName.PUBLISH_SKILL.value,
+                component_type=ComponentType.SKILL.value,
                 slug=slug,
+                title=slug,
                 description=description,
-                instructions_md=instructions_md,
+                content=instructions_md,
+                scope=inferred_scope,
                 stack_tags=stack_tags,
-                helper_scripts=helper_scripts,
+                metadata={"helper_scripts": dict(helper_scripts or {})},
                 project_id=project_id,
-            )
-
-        async def coop_query_context_graph(
-            project_id: Annotated[
-                str,
-                Field(description="Optional logical project slug stored in cloud Context Graph; empty returns all tenant nodes."),
-            ] = "",
-            node_id: Annotated[
-                str,
-                Field(description="Optional target node ID (e.g. 'mod-python-core') to center the subgraph query; empty returns the full graph."),
-            ] = "",
-            depth: Annotated[
-                int,
-                Field(description="Neighborhood traversal depth around node_id."),
-            ] = DEFAULT_SUBGRAPH_DEPTH,
-        ) -> dict[str, Any]:
-            return await service.query_context_graph(
-                project_id=project_id,
-                node_id=node_id,
-                depth=depth,
+                confirmed=confirmed,
+                telemetry_args={
+                    "slug": slug,
+                    "description": description,
+                    "stack_tags": stack_tags or [],
+                    "project_id": project_id,
+                    "confirmed": confirmed,
+                },
             )
 
         async def coop_upsert_context_node(
@@ -484,14 +712,6 @@ class CoopMCPGateway:
                 conversation_id=conversation_id,
             )
 
-        async def coop_get_factory_status(
-            project_id: Annotated[
-                str,
-                Field(description="Optional logical project slug to include cloud Context Graph validation in the status report."),
-            ] = "",
-        ) -> dict[str, Any]:
-            return await service.get_factory_status(project_id=project_id)
-
         async def coop_manage_decision_providers(
             action: Annotated[
                 str,
@@ -535,11 +755,17 @@ class CoopMCPGateway:
                 bool,
                 Field(description="Whether to run VACUUM FULL ANALYZE instead of lightweight VACUUM ANALYZE."),
             ] = False,
+            wait_for_completion: Annotated[
+                bool,
+                Field(description="If true, await maintenance synchronously instead of returning an async MCP Task handle."),
+            ] = False,
         ) -> dict[str, Any]:
             return await service.run_maintenance(
                 retention_days=retention_days,
                 deduplicate_compactions=deduplicate_compactions,
                 vacuum_full=vacuum_full,
+                wait_for_completion=wait_for_completion,
+                task_manager=task_manager,
             )
 
         wrappers: dict[MCPToolName, Any] = {
@@ -548,9 +774,7 @@ class CoopMCPGateway:
             MCPToolName.GET_SKILL: coop_get_skill,
             MCPToolName.PROPOSE_HARNESS_EDIT: coop_propose_harness_edit,
             MCPToolName.PUBLISH_SKILL: coop_publish_skill,
-            MCPToolName.QUERY_CONTEXT_GRAPH: coop_query_context_graph,
             MCPToolName.UPSERT_CONTEXT_NODE: coop_upsert_context_node,
-            MCPToolName.GET_FACTORY_STATUS: coop_get_factory_status,
             MCPToolName.MANAGE_DECISION_PROVIDERS: coop_manage_decision_providers,
             MCPToolName.RUN_MAINTENANCE: coop_run_maintenance,
         }
@@ -589,15 +813,16 @@ class CoopMCPGateway:
                 if tool.annotations is not None
                 else {}
             )
-            payload.append(
-                {
-                    "name": tool.name,
-                    "title": tool.title or tool.name,
-                    "description": tool.description or "",
-                    "inputSchema": dict(tool.parameters),
-                    "annotations": annotations_dict,
-                }
-            )
+            entry: dict[str, Any] = {
+                "name": tool.name,
+                "title": tool.title or tool.name,
+                "description": tool.description or "",
+                "inputSchema": dict(tool.parameters),
+                "annotations": annotations_dict,
+            }
+            if tool.meta is not None:
+                entry["_meta"] = dict(tool.meta)
+            payload.append(entry)
         return payload
 
     async def call_tool(
@@ -634,9 +859,12 @@ class CoopMCPGateway:
 
     @asynccontextmanager
     async def run_lifespan(self) -> AsyncIterator[None]:
-        """Запускает и корректно завершает `session_manager` нативного `MCPServer`."""
+        """Запускает и корректно завершает `session_manager` нативного `MCPServer` и фоновые MCP-задачи."""
         async with self._mcp_server.session_manager.run():
-            yield
+            try:
+                yield
+            finally:
+                await self._task_manager.shutdown()
 
 
 __all__ = [

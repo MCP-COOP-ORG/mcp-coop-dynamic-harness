@@ -682,6 +682,7 @@ async def test_mcp2_all_10_tools_cloud_context_graph_resources_and_prompts() -> 
                         "content": "Never read local disk paths inside MCP tool handlers; always query PostgreSQL.",
                         "stack_tags": ["python"],
                         "project_id": "cloud-app",
+                        "confirmed": True,
                     },
                 },
             },
@@ -705,6 +706,7 @@ async def test_mcp2_all_10_tools_cloud_context_graph_resources_and_prompts() -> 
                         "instructions_md": "# Cloud Debug Skill\n\nAlways verify parameterized SQL queries and tenant filters.",
                         "stack_tags": ["python", "asyncpg"],
                         "project_id": "cloud-app",
+                        "confirmed": True,
                     },
                 },
             },
@@ -748,7 +750,7 @@ async def test_mcp2_all_10_tools_cloud_context_graph_resources_and_prompts() -> 
                 "jsonrpc": "2.0",
                 "id": 11,
                 "method": "tools/call",
-                "params": {"name": "coop_run_maintenance", "arguments": {"retention_days": 7}},
+                "params": {"name": "coop_run_maintenance", "arguments": {"retention_days": 7, "wait_for_completion": True}},
             },
         )
         d10 = _extract_tool_json(r10.json())
@@ -940,6 +942,7 @@ async def test_mcp2_strict_tenant_isolation_oauth_mode(
                             "description": "Internal skill exclusively for tenant A.",
                             "instructions_md": "# Tenant A Only\n\nConfidential workflow steps for tenant A.",
                             "stack_tags": ["python"],
+                            "confirmed": True,
                         },
                     },
                 },
@@ -1162,7 +1165,7 @@ async def test_mcp2_strict_tenant_isolation_oauth_mode(
                     "jsonrpc": "2.0",
                     "id": 15,
                     "method": "tools/call",
-                    "params": {"name": "coop_run_maintenance", "arguments": {"retention_days": 7}},
+                    "params": {"name": "coop_run_maintenance", "arguments": {"retention_days": 7, "wait_for_completion": True}},
                 },
             )
             assert _extract_tool_json(maint_admin.json())["status"] == "completed"

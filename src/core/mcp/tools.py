@@ -64,6 +64,7 @@ from src.core.graph.markdown_merge import compute_normalized_content_hash
 from src.core.harness.compiler import HarnessCompiler, normalize_stack_tags
 from src.core.harness.dynamic_rag import increment_components_usage
 from src.core.harness.seed import DEFAULT_HARNESS_SEEDS
+from src.core.mcp.elicitation import build_confirmation_fallback_payload
 from src.core.services.antigravity import AntigravitySDKService
 from src.core.services.embeddings import EmbeddingClient, format_pgvector
 from src.core.services.maintenance import (
@@ -77,6 +78,7 @@ if TYPE_CHECKING:
 
     from src.core.db.postgres import PostgresDatabase
     from src.core.db.redis_client import RedisSessionStore
+    from src.core.mcp.tasks import TaskManager
 
 logger = logging.getLogger("mcp_coop.core.mcp.tools")
 
@@ -494,6 +496,29 @@ class CoopMCPToolService:
             return clean_workspace
         return DEFAULT_PROJECT_SLUG
 
+    async def record_tool_telemetry(
+        self,
+        *,
+        tool_name: str,
+        project_id: str,
+        tenant_id: str | None = None,
+        args_payload: dict[str, Any],
+        result_payload: dict[str, Any],
+        start_t: float,
+        summary_note: str,
+    ) -> None:
+        """Публичная точка фиксации телеметрии вызова MCP-инструмента для транспортных обёрток."""
+        effective_tenant = tenant_id or self._resolve_tenant_id()
+        await self._record_mcp_telemetry(
+            tool_name=tool_name,
+            project_id=self._resolve_project_slug(project_id),
+            tenant_id=effective_tenant,
+            args_payload=args_payload,
+            result_payload=result_payload,
+            start_t=start_t,
+            summary_note=summary_note,
+        )
+
     async def _record_mcp_telemetry(
         self,
         *,
@@ -726,8 +751,20 @@ class CoopMCPToolService:
             "persisted": False,
         }
 
-    async def _propose_harness_edit_impl(
+    @staticmethod
+    def infer_skill_scope(stack_tags: Sequence[str] | None) -> str:
+        """Определяет область видимости публикуемого навыка (`domain` или `global`) по тегам стека."""
+        if stack_tags and any(
+            t.strip().lower() == ScopeType.DOMAIN.value
+            for t in stack_tags
+            if t.strip()
+        ):
+            return ScopeType.DOMAIN.value
+        return ScopeType.GLOBAL.value
+
+    async def probe_harness_candidate(
         self,
+        *,
         component_type: str,
         slug: str,
         title: str,
@@ -738,7 +775,7 @@ class CoopMCPToolService:
         metadata: dict[str, Any] | None = None,
         project_id: str = "",
     ) -> dict[str, Any]:
-        """Внутренняя реализация цикла `Propose -> Probe -> Compose` (`HARNESS_PROBE`) с защитой тенанта."""
+        """Выполняет валидацию, проверку прав на `slug` и фазу `HARNESS_PROBE` без записи в БД."""
         tenant_id = self._resolve_tenant_id()
         clean_project_id = project_id.strip()
         comp_type = ComponentType(component_type)
@@ -749,6 +786,23 @@ class CoopMCPToolService:
         clean_content = content.strip()
         tags = list(normalize_stack_tags(stack_tags))
         meta_payload = dict(metadata or {})
+
+        if self._db is not None and self._db.is_connected:
+            existing_owner = await self._db.pool.fetchval(
+                SELECT_COMPONENT_TENANT_SQL,
+                clean_slug,
+            )
+            if existing_owner is not None and str(existing_owner) != tenant_id:
+                return {
+                    "probed_approved": False,
+                    "result": self._build_cross_tenant_rejection(
+                        slug=clean_slug,
+                        component_type=comp_type.value,
+                        scope=comp_scope.value,
+                        stack_tags=tags,
+                        score=0.0,
+                    ),
+                }
 
         eval_request = DecisionRequest(
             domain=DecisionDomain.HARNESS_PROBE,
@@ -765,37 +819,76 @@ class CoopMCPToolService:
             },
         )
         resolution = await self._engine.evaluate(eval_request)
-
-        approved = resolution.action == VerdictAction.ALLOW
-        status = (
-            ComponentStatus.COMPOSED.value
-            if approved
-            else ComponentStatus.REJECTED.value
-        )
         score = float(
             resolution.score
             if resolution.score is not None
             else resolution.confidence
         )
 
+        if resolution.action != VerdictAction.ALLOW:
+            return {
+                "probed_approved": False,
+                "result": {
+                    "id": None,
+                    "slug": clean_slug,
+                    "component_type": comp_type.value,
+                    "scope": comp_scope.value,
+                    "stack_tags": tags,
+                    "status": ComponentStatus.REJECTED.value,
+                    "score": round(score, 3),
+                    "action": resolution.action.value,
+                    "decided_by_tier": resolution.decided_by_tier,
+                    "reason": resolution.reason,
+                    "version": 1,
+                    "persisted": False,
+                },
+            }
+
+        return {
+            "probed_approved": True,
+            "prepared": {
+                "tenant_id": tenant_id,
+                "clean_project_id": clean_project_id,
+                "component_type": comp_type.value,
+                "scope": comp_scope.value,
+                "slug": clean_slug,
+                "title": clean_title,
+                "description": clean_description,
+                "content": clean_content,
+                "stack_tags": tags,
+                "meta_payload": meta_payload,
+                "score": score,
+                "action": resolution.action.value,
+                "decided_by_tier": resolution.decided_by_tier,
+                "reason": resolution.reason,
+            },
+        }
+
+    async def commit_propose_harness_edit(
+        self,
+        prepared: Mapping[str, Any],
+    ) -> dict[str, Any]:
+        """Завершает фазу `Compose`: векторизует одобренный компонент, пишет в БД и сбрасывает Redis-кэш."""
+        tenant_id = str(prepared["tenant_id"])
+        clean_project_id = str(prepared["clean_project_id"])
+        comp_type_val = str(prepared["component_type"])
+        comp_scope_val = str(prepared["scope"])
+        clean_slug = str(prepared["slug"])
+        clean_title = str(prepared["title"])
+        clean_description = str(prepared["description"])
+        clean_content = str(prepared["content"])
+        tags = list(prepared["stack_tags"])
+        meta_payload = dict(prepared["meta_payload"])
+        score = float(prepared["score"])
+        action_val = str(prepared["action"])
+        decided_by_tier = str(prepared["decided_by_tier"])
+        reason = str(prepared["reason"])
+
         component_id: str | None = None
         version = 1
         persisted = False
 
-        if approved and self._db is not None and self._db.is_connected:
-            existing_owner = await self._db.pool.fetchval(
-                SELECT_COMPONENT_TENANT_SQL,
-                clean_slug,
-            )
-            if existing_owner is not None and str(existing_owner) != tenant_id:
-                return self._build_cross_tenant_rejection(
-                    slug=clean_slug,
-                    component_type=comp_type.value,
-                    scope=comp_scope.value,
-                    stack_tags=tags,
-                    score=score,
-                )
-
+        if self._db is not None and self._db.is_connected:
             doc_text = f"{clean_title}\n{clean_description}"
             vec = await self._embedding_client.embed_text(
                 doc_text,
@@ -807,14 +900,14 @@ class CoopMCPToolService:
             row = await self._db.pool.fetchrow(
                 UPSERT_HARNESS_COMPONENT_SQL,
                 clean_slug,
-                comp_type.value,
-                comp_scope.value,
+                comp_type_val,
+                comp_scope_val,
                 tags,
                 clean_title,
                 clean_description,
                 clean_content,
                 json.dumps(meta_payload, ensure_ascii=False),
-                status,
+                ComponentStatus.COMPOSED.value,
                 score,
                 clean_project_id or None,
                 vec_literal,
@@ -823,8 +916,8 @@ class CoopMCPToolService:
             if row is None:
                 return self._build_cross_tenant_rejection(
                     slug=clean_slug,
-                    component_type=comp_type.value,
-                    scope=comp_scope.value,
+                    component_type=comp_type_val,
+                    scope=comp_scope_val,
                     stack_tags=tags,
                     score=score,
                 )
@@ -839,14 +932,14 @@ class CoopMCPToolService:
         return {
             "id": component_id,
             "slug": clean_slug,
-            "component_type": comp_type.value,
-            "scope": comp_scope.value,
+            "component_type": comp_type_val,
+            "scope": comp_scope_val,
             "stack_tags": tags,
-            "status": status,
+            "status": ComponentStatus.COMPOSED.value,
             "score": round(score, 3),
-            "action": resolution.action.value,
-            "decided_by_tier": resolution.decided_by_tier,
-            "reason": resolution.reason,
+            "action": action_val,
+            "decided_by_tier": decided_by_tier,
+            "reason": reason,
             "version": version,
             "persisted": persisted,
         }
@@ -862,11 +955,12 @@ class CoopMCPToolService:
         stack_tags: list[str] | None = None,
         metadata: dict[str, Any] | None = None,
         project_id: str = "",
+        confirmed: bool = False,
     ) -> dict[str, Any]:
-        """Проводит кандидата через цикл `Propose -> Probe -> Compose` (`HARNESS_PROBE`) и сохраняет в БД."""
+        """Проводит кандидата через `HARNESS_PROBE` и при наличии `confirmed=True` сохраняет в БД."""
         start_t = time.perf_counter()
         tenant_id = self._resolve_tenant_id()
-        result = await self._propose_harness_edit_impl(
+        probe = await self.probe_harness_candidate(
             component_type=component_type,
             slug=slug,
             title=title,
@@ -877,6 +971,22 @@ class CoopMCPToolService:
             metadata=metadata,
             project_id=project_id,
         )
+        if not probe["probed_approved"]:
+            result = dict(probe["result"])
+        elif not confirmed:
+            prepared = probe["prepared"]
+            result = build_confirmation_fallback_payload(
+                slug=str(prepared["slug"]),
+                component_type=str(prepared["component_type"]),
+                title=str(prepared["title"]),
+                scope=str(prepared["scope"]),
+                stack_tags=list(prepared["stack_tags"]),
+                probe_score=float(prepared["score"]),
+                probe_reason=str(prepared["reason"]),
+            )
+        else:
+            result = await self.commit_propose_harness_edit(probe["prepared"])
+
         await self._record_mcp_telemetry(
             tool_name=MCPToolName.PROPOSE_HARNESS_EDIT.value,
             project_id=self._resolve_project_slug(project_id),
@@ -888,6 +998,7 @@ class CoopMCPToolService:
                 "scope": scope,
                 "stack_tags": stack_tags or [],
                 "project_id": project_id,
+                "confirmed": confirmed,
             },
             result_payload=result,
             start_t=start_t,
@@ -903,23 +1014,13 @@ class CoopMCPToolService:
         stack_tags: list[str] | None = None,
         helper_scripts: dict[str, str] | None = None,
         project_id: str = "",
+        confirmed: bool = False,
     ) -> dict[str, Any]:
-        """Публикует новый переиспользуемый навык (`SKILL.md` + скрипты) через конвейер `propose_harness_edit`."""
+        """Публикует переиспользуемый навык (`SKILL.md` + скрипты) через `HARNESS_PROBE` и подтверждение."""
         start_t = time.perf_counter()
         tenant_id = self._resolve_tenant_id()
-        inferred_scope = (
-            ScopeType.DOMAIN.value
-            if (
-                stack_tags
-                and any(
-                    t.strip().lower() == ScopeType.DOMAIN.value
-                    for t in stack_tags
-                    if t.strip()
-                )
-            )
-            else ScopeType.GLOBAL.value
-        )
-        result = await self._propose_harness_edit_impl(
+        inferred_scope = self.infer_skill_scope(stack_tags)
+        probe = await self.probe_harness_candidate(
             component_type=ComponentType.SKILL.value,
             slug=slug,
             title=slug,
@@ -930,6 +1031,22 @@ class CoopMCPToolService:
             metadata={"helper_scripts": dict(helper_scripts or {})},
             project_id=project_id,
         )
+        if not probe["probed_approved"]:
+            result = dict(probe["result"])
+        elif not confirmed:
+            prepared = probe["prepared"]
+            result = build_confirmation_fallback_payload(
+                slug=str(prepared["slug"]),
+                component_type=str(prepared["component_type"]),
+                title=str(prepared["title"]),
+                scope=str(prepared["scope"]),
+                stack_tags=list(prepared["stack_tags"]),
+                probe_score=float(prepared["score"]),
+                probe_reason=str(prepared["reason"]),
+            )
+        else:
+            result = await self.commit_propose_harness_edit(probe["prepared"])
+
         await self._record_mcp_telemetry(
             tool_name=MCPToolName.PUBLISH_SKILL.value,
             project_id=self._resolve_project_slug(project_id),
@@ -939,6 +1056,7 @@ class CoopMCPToolService:
                 "description": description,
                 "stack_tags": stack_tags or [],
                 "project_id": project_id,
+                "confirmed": confirmed,
             },
             result_payload=result,
             start_t=start_t,
@@ -1463,8 +1581,10 @@ class CoopMCPToolService:
         retention_days: int = DEFAULT_HOOK_RETENTION_DAYS,
         deduplicate_compactions: bool = True,
         vacuum_full: bool = False,
+        wait_for_completion: bool = False,
+        task_manager: TaskManager | None = None,
     ) -> dict[str, Any]:
-        """Запускает детерминированное обслуживание БД (дедупликация `/compact`, чистка логов и `VACUUM`)."""
+        """Запускает обслуживание БД (синхронно при `wait_for_completion=True` или как MCP Task)."""
         start_t = time.perf_counter()
         auth_ctx = get_current_auth_context(
             default_tenant_id=self._settings.default_tenant_id,
@@ -1478,20 +1598,31 @@ class CoopMCPToolService:
             }
         else:
             safe_retention = max(1, int(retention_days))
-            svc = HarnessMaintenanceService(
-                db=self._db,
-                redis=self._redis,
-                retention_days=safe_retention,
-            )
-            report = await svc.run_deterministic_maintenance(
-                retention_days=safe_retention,
-                deduplicate_compactions=deduplicate_compactions,
-                vacuum_full=vacuum_full,
-            )
-            res_dict = {
-                "status": "completed",
-                "report": report.model_dump(mode="json"),
-            }
+
+            async def _execute_maintenance() -> dict[str, Any]:
+                svc = HarnessMaintenanceService(
+                    db=self._db,
+                    redis=self._redis,
+                    retention_days=safe_retention,
+                )
+                report = await svc.run_deterministic_maintenance(
+                    retention_days=safe_retention,
+                    deduplicate_compactions=deduplicate_compactions,
+                    vacuum_full=vacuum_full,
+                )
+                return {
+                    "status": "completed",
+                    "report": report.model_dump(mode="json"),
+                }
+
+            if not wait_for_completion and task_manager is not None:
+                res_dict = await task_manager.create_and_start(
+                    tenant_id=tenant_id,
+                    tool_name=MCPToolName.RUN_MAINTENANCE.value,
+                    coro_factory=_execute_maintenance,
+                )
+            else:
+                res_dict = await _execute_maintenance()
 
         await self._record_mcp_telemetry(
             tool_name=MCPToolName.RUN_MAINTENANCE.value,
@@ -1501,6 +1632,7 @@ class CoopMCPToolService:
                 "retention_days": retention_days,
                 "deduplicate_compactions": deduplicate_compactions,
                 "vacuum_full": vacuum_full,
+                "wait_for_completion": wait_for_completion,
             },
             result_payload=res_dict,
             start_t=start_t,
